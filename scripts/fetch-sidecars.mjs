@@ -4,6 +4,7 @@
 //
 //   node scripts/fetch-sidecars.mjs            # current Rust host triple
 //   node scripts/fetch-sidecars.mjs --target x86_64-unknown-linux-gnu
+//   node scripts/fetch-sidecars.mjs --target aarch64-apple-darwin   # or x86_64-apple-darwin
 //   node scripts/fetch-sidecars.mjs --optional # warn instead of failing (dev builds)
 //   node scripts/fetch-sidecars.mjs --force    # re-download even if present
 //
@@ -31,10 +32,15 @@ const PLANS = {
   'x86_64-pc-windows-gnu': { ytdlp: 'yt-dlp.exe', ffmpeg: { asset: ffmpegAsset('win64', 'zip'), member: 'bin/ffmpeg.exe' }, exe: '.exe' },
   'x86_64-unknown-linux-gnu': { ytdlp: 'yt-dlp_linux', ffmpeg: { asset: ffmpegAsset('linux64', 'tar.xz'), member: 'bin/ffmpeg' }, exe: '' },
   'aarch64-unknown-linux-gnu': { ytdlp: 'yt-dlp_linux_aarch64', ffmpeg: { asset: ffmpegAsset('linuxarm64', 'tar.xz'), member: 'bin/ffmpeg' }, exe: '' },
-  // macOS: yt-dlp is official; there is no official static FFmpeg build to pin,
-  // so ffmpeg must be supplied manually (e.g. `brew install ffmpeg` then copy).
+  // macOS (Apple Silicon + Intel): yt-dlp_macos is the official universal
+  // binary. FFmpeg publishes no official macOS build, and the static builds on
+  // GitHub are configured with --enable-nonfree (not redistributable), so the
+  // app is shipped without an ffmpeg sidecar and uses Homebrew's ffmpeg
+  // (`brew install ffmpeg`), which it finds in /opt/homebrew/bin or
+  // /usr/local/bin even though GUI apps do not inherit the shell PATH.
   'aarch64-apple-darwin': { ytdlp: 'yt-dlp_macos', ffmpeg: null, exe: '' },
   'x86_64-apple-darwin': { ytdlp: 'yt-dlp_macos', ffmpeg: null, exe: '' },
+  'universal-apple-darwin': { ytdlp: 'yt-dlp_macos', ffmpeg: null, exe: '' },
 };
 
 // ------------------------------------------------------------------ setup
@@ -177,7 +183,7 @@ async function main() {
     verify(archive, expected, `ffmpeg ${FFMPEG_BRANCH}`);
     extractMember(archive, plan.ffmpeg.member, ffOut);
   } else {
-    log(`WARNING: no pinned ffmpeg for ${triple}; place an ffmpeg binary at ${ffOut} before bundling`);
+    log(`no bundled ffmpeg for ${triple}: the app uses ffmpeg from Homebrew/PATH (to bundle your own, place it at ${ffOut})`);
   }
 
   if (!plan.exe) {

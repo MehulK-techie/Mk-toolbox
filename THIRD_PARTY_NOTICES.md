@@ -13,7 +13,7 @@ against them.
 ### yt-dlp: The Unlicense (public domain)
 
 - Project: <https://github.com/yt-dlp/yt-dlp>
-- Version bundled: pinned in `scripts/fetch-sidecars.mjs` (`YTDLP_VERSION`), downloaded from the official GitHub release and checked against its `SHA2-256SUMS`.
+- Version bundled: pinned in `scripts/fetch-sidecars.mjs` (`YTDLP_VERSION`), downloaded from the official GitHub release and checked against its `SHA2-256SUMS`. Windows uses `yt-dlp.exe`, Linux `yt-dlp_linux` / `yt-dlp_linux_aarch64`, macOS the universal `yt-dlp_macos`.
 - The standalone yt-dlp executables are built with PyInstaller and contain a Python runtime and libraries under their own (permissive) licenses. See `THIRD_PARTY_LICENSES.txt` in the yt-dlp release for those.
 
 ### FFmpeg: GNU GPL v3 (this build)
@@ -24,6 +24,7 @@ against them.
 - **Source code:** the matching FFmpeg source is at <https://github.com/FFmpeg/FFmpeg/tree/release/9.1> (or <https://ffmpeg.org/releases/>). The build scripts and the exact library versions are at <https://github.com/BtbN/FFmpeg-Builds>. On request, we will provide the complete corresponding source for any FFmpeg binary we distributed, for three years from that distribution.
 - The GPL applies to the `ffmpeg` executable only. MK Toolbox talks to it over the command line, and its own code stays MIT.
 - To use a different FFmpeg (for example an LGPL-only build), delete the bundled `ffmpeg` next to the app. MK Toolbox then falls back to the `ffmpeg` on your `PATH`.
+- **macOS builds do not bundle FFmpeg.** The widely available static macOS builds are compiled with `--enable-nonfree` and may not be redistributed, so the macOS app uses the FFmpeg you install yourself (`brew install ffmpeg`).
 
 ## Libraries in the app
 
@@ -34,7 +35,9 @@ against them.
 | Tesseract trained data (`eng`, `hin`, via `@tesseract.js-data`) | Apache-2.0 (data) / MIT (packaging) | OCR language models |
 | [Excalidraw](https://github.com/excalidraw/excalidraw) | MIT | Whiteboard |
 | [pdf-lib](https://github.com/Hopding/pdf-lib) (`@cantoo/pdf-lib` fork) | MIT | Creating and editing PDFs |
-| [@pdf-lib/fontkit](https://github.com/Hopding/fontkit) | MIT | Embedding fonts in generated PDFs |
+| [fontkit](https://github.com/foliojs/fontkit) (`@cantoo/fontkit` fork) | MIT | Embedding fonts in generated PDFs |
+| [KaTeX](https://github.com/KaTeX/KaTeX) | MIT | Live math preview (Scratchpad, Math Studio) |
+| [MathJax](https://github.com/mathjax/MathJax-src) (`mathjax-full`) | Apache-2.0 | Math → SVG / PNG export, math in exported PDFs |
 | [jSquash](https://github.com/jamsinclair/jSquash) (`@jsquash/webp`, `@jsquash/avif`) | Apache-2.0 (codecs: libwebp BSD-3-Clause, libavif BSD-2-Clause, libaom BSD-2-Clause) | WebP / AVIF encoding |
 | [node-qrcode](https://github.com/soldair/node-qrcode) | MIT | QR code generation |
 | [jsQR](https://github.com/cozmo/jsQR) | Apache-2.0 | QR code scanning |
@@ -55,6 +58,7 @@ against them.
 | Liberation Sans (shipped with PDF.js) | SIL OFL 1.1 | Text in Markdown → PDF output |
 | Excalifont, Virgil, Nunito, Lilita One, Assistant, Cascadia Code, Liberation Sans | SIL OFL 1.1 | Whiteboard |
 | Comic Shanns | MIT | Whiteboard |
+| KaTeX fonts (KaTeX_Main, KaTeX_Math, …) | SIL OFL 1.1 (KaTeX package: MIT) | Math preview |
 
 The full license texts are in each package under `node_modules/` (and in the
 crate sources for Rust dependencies). PDF.js's font licenses are in

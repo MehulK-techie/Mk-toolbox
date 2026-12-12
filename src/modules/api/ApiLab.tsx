@@ -5,6 +5,7 @@ import { invoke, isTauri } from '../../lib/tauri';
 import { loadJson, saveJson } from '../../lib/store';
 import { highlight } from '../../lib/highlight';
 import { errMsg, formatBytes } from '../../lib/format';
+import { shortcut } from '../../lib/platform';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 type BodyKind = 'none' | 'json' | 'text' | 'form';
@@ -344,7 +345,7 @@ export default function ApiLab() {
               {!res && !err && !busy && (
                 <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-[12.5px] text-subtle">
                   <Send className="size-5" />
-                  Press Send (or Ctrl+Enter in the URL) to see the response here.
+                  Press Send (or {shortcut('Enter')} in the URL) to see the response here.
                 </div>
               )}
               {busy && !res && (

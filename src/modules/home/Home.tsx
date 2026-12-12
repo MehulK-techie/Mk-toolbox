@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   ChevronDown,
   CloudOff,
-  Command,
   FileQuestion,
   Link2,
   Sparkles,
@@ -17,6 +16,7 @@ import { moduleById, useNav, type ModuleId } from '../../lib/nav';
 import { actionsFor, isUrl, KIND_LABEL, kindOf, type Kind, type RouteAction } from '../../lib/route';
 import { useSystem } from '../../lib/system';
 import { formatBytes } from '../../lib/format';
+import { kbdLabel, shortcut } from '../../lib/platform';
 
 const CORE: { id: ModuleId; tone: 'cyan' | 'coral'; span: string; chips: { label: string; tool: string; intent?: Record<string, string> }[] }[] = [
   {
@@ -24,7 +24,8 @@ const CORE: { id: ModuleId; tone: 'cyan' | 'coral'; span: string; chips: { label
     tone: 'cyan',
     span: 'col-span-2',
     chips: [
-      { label: 'Merge', tool: 'merge' },
+      { label: 'Images → PDF', tool: 'convert', intent: { mode: 'img2pdf' } },
+      { label: 'Organize', tool: 'merge' },
       { label: 'Compress', tool: 'compress' },
       { label: 'Sign', tool: 'sign', intent: { mode: 'sign' } },
       { label: 'MD → PDF', tool: 'markdown' },
@@ -62,7 +63,7 @@ const CORE: { id: ModuleId; tone: 'cyan' | 'coral'; span: string; chips: { label
   },
 ];
 
-const PRO: ModuleId[] = ['whiteboard', 'api', 'dev', 'scratch'];
+const STUDIO: ModuleId[] = ['whiteboard', 'api', 'dev', 'scratch'];
 
 /** Pointer-tracked spotlight + slight magnetic tilt for bento cards. */
 function useSpotlight() {
@@ -147,7 +148,7 @@ export default function Home() {
               <CloudOff className="size-3 text-ok" /> Works offline
             </span>
             <span className="flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-1">
-              <Command className="size-3" /> <span className="kbd">Ctrl K</span> to search
+              <span className="kbd">{kbdLabel('K')}</span> to search
             </span>
           </div>
         </div>
@@ -160,15 +161,15 @@ export default function Home() {
           ))}
         </div>
 
-        {/* Pro & Future drawer */}
+        {/* Developer & Studio drawer */}
         <div className="animate-rise rounded-2xl border border-line bg-panel" style={{ animationDelay: '360ms' }}>
           <button type="button" onClick={() => setDrawer((d) => !d)} aria-expanded={drawer} className="flex w-full items-center gap-3 px-5 py-3.5 text-left">
             <span className="flex size-8 items-center justify-center rounded-lg border border-line bg-panel-2">
               <Sparkles className="size-4 text-coral" />
             </span>
             <span className="flex-1">
-              <span className="block text-[13.5px] font-medium">Pro & Future Tools</span>
-              <span className="block text-[11.5px] text-subtle">Whiteboard, API Lab, Dev Knife, Scratchpad & Clipboard Pins</span>
+              <span className="block text-[13.5px] font-medium">Developer &amp; Studio</span>
+              <span className="block text-[11.5px] text-subtle">Whiteboard, API Lab, Dev Knife, Scratchpad, Math Studio & Clipboard Pins</span>
             </span>
             <ChevronDown className={cx('size-4 text-subtle transition-transform duration-300 ease-[var(--ease-spring)]', drawer && 'rotate-180')} />
           </button>
@@ -176,8 +177,8 @@ export default function Home() {
           <div className={cx('grid transition-[grid-template-rows] duration-400 ease-[var(--ease-out-expo)]', drawer ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
             <div className="min-h-0 overflow-hidden">
               <div className="grid grid-cols-2 gap-2.5 border-t border-line p-4 md:grid-cols-4">
-                {PRO.map((id, i) => (
-                  <ProTile key={id} id={id} show={drawer} delay={i * 45} />
+                {STUDIO.map((id, i) => (
+                  <StudioTile key={id} id={id} show={drawer} delay={i * 45} />
                 ))}
               </div>
             </div>
@@ -271,7 +272,7 @@ function SmartDrop({
             </div>
             <div>
               <div className="text-[16px] font-semibold tracking-tight">{over ? 'Let go, we will take it from here' : 'Drop any file here'}</div>
-              <div className="mt-1 text-[12.5px] text-subtle">PDF · image · video · audio · JSON · CSV · Markdown, or press Ctrl+V</div>
+              <div className="mt-1 text-[12.5px] text-subtle">PDF · image · video · audio · JSON · CSV · Markdown, or press {shortcut('V')}</div>
             </div>
             <div className="flex flex-wrap justify-center gap-1.5 pt-1">
               {(['pdf', 'image', 'video', 'json', 'doc'] as Kind[]).map((k) => (
@@ -409,7 +410,7 @@ function CoreCard({ def, delay }: { def: (typeof CORE)[number]; delay: number })
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-[14px] font-semibold tracking-tight">
             {m.label}
-            <span className="font-mono text-[10px] font-normal text-subtle">⌃{m.key}</span>
+            <span className="kbd font-normal">{kbdLabel(m.key)}</span>
           </div>
           <div className="text-[12px] text-subtle">{m.blurb}</div>
         </div>
@@ -434,7 +435,7 @@ function CoreCard({ def, delay }: { def: (typeof CORE)[number]; delay: number })
   );
 }
 
-function ProTile({ id, show, delay }: { id: ModuleId; show: boolean; delay: number }) {
+function StudioTile({ id, show, delay }: { id: ModuleId; show: boolean; delay: number }) {
   const nav = useNav();
   const m = moduleById(id);
   const Icon = m.icon;

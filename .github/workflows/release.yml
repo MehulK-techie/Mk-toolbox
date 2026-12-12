@@ -1,9 +1,16 @@
 # Builds every installer when a version tag (v1.2.3) is pushed and attaches
 # them to a GitHub Release:
 #   Windows  → .exe (NSIS) + .msi
+#   macOS    → .dmg + .app (Apple Silicon aarch64 and Intel x86_64)
 #   Linux    → .rpm (Fedora) + .AppImage + .deb
 #   Android  → .apk (arm64)
-# yt-dlp and ffmpeg are downloaded (checksum-verified) and bundled as sidecars.
+# yt-dlp and ffmpeg are downloaded (checksum-verified) and bundled as sidecars
+# (macOS bundles yt-dlp; ffmpeg comes from Homebrew, see fetch-sidecars.mjs).
+#
+# macOS signing is optional: set APPLE_CERTIFICATE (base64 .p12),
+# APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY and, for notarization,
+# APPLE_ID, APPLE_PASSWORD (app-specific) and APPLE_TEAM_ID as repository
+# secrets. Without them the app is ad-hoc signed (see README for first launch).
 name: Release
 
 on:
@@ -41,11 +48,13 @@ jobs:
               body: [
                 '### Downloads',
                 '- **Windows**: `*_x64-setup.exe` (recommended) or `*_x64_en-US.msi`',
+                '- **macOS (Apple Silicon, M1–M4)**: `*_aarch64.dmg`',
+                '- **macOS (Intel)**: `*_x64.dmg`',
                 '- **Fedora / RHEL**: `*.x86_64.rpm` (`sudo dnf install ./MK.Toolbox-*.rpm`)',
                 '- **Any Linux**: `*.AppImage` (`chmod +x`, then run)',
                 '- **Android**: `*.apk` (allow "Install unknown apps" for your browser or file manager)',
                 '',
-                'yt-dlp and FFmpeg are bundled; nothing else to install. See THIRD_PARTY_NOTICES.md for their licenses.',
+                'yt-dlp and FFmpeg are bundled on Windows and Linux. On macOS yt-dlp is bundled; for trimming and merging video install FFmpeg with `brew install ffmpeg`. See THIRD_PARTY_NOTICES.md for licenses.',
               ].join('\n'),
             });
             return data.id;
@@ -57,9 +66,17 @@ jobs:
       matrix:
         include:
           - os: windows-latest
+            target: x86_64-pc-windows-msvc
             bundles: nsis,msi
           - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
             bundles: rpm,appimage,deb
+          - os: macos-latest # Apple Silicon runner
+            target: aarch64-apple-darwin
+            bundles: app,dmg
+          - os: macos-latest # cross-compiles the Intel build
+            target: x86_64-apple-darwin
+            bundles: app,dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -76,10 +93,13 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          key: ${{ matrix.target }}
 
       - name: Install npm packages
         run: npm ci
@@ -88,11 +108,29 @@ jobs:
         uses: actions/cache@v4
         with:
           path: node_modules/.cache/mk-sidecars
-          key: sidecars-${{ runner.os }}-${{ hashFiles('scripts/fetch-sidecars.mjs') }}
+          key: sidecars-${{ matrix.target }}-${{ hashFiles('scripts/fetch-sidecars.mjs') }}
 
       # Strict: a failed download or checksum mismatch fails the release.
       - name: Fetch yt-dlp + ffmpeg sidecars
-        run: npm run fetch:sidecars
+        run: npm run fetch:sidecars -- --target ${{ matrix.target }}
+
+      # Only export the Apple variables that are actually set: an empty
+      # APPLE_CERTIFICATE would make the bundler try to import it and fail.
+      - name: macOS signing secrets (optional)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -n "${!v}" ]; then echo "$v=${!v}" >> "$GITHUB_ENV"; fi
+          done
+          if [ -z "$APPLE_CERTIFICATE" ]; then echo "::notice::No Apple certificate secret: the macOS app is ad-hoc signed (not notarized)."; fi
 
       - name: Build and upload installers
         uses: tauri-apps/tauri-action@v0
@@ -100,7 +138,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
-          args: --bundles ${{ matrix.bundles }}
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
 
   android:
     needs: create-release

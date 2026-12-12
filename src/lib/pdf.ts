@@ -1,11 +1,18 @@
 // pdf.js (rendering, text) + pdf-lib (editing) helpers. Everything runs
 // locally in the webview; nothing is uploaded anywhere.
-import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { PDFDict, PDFDocument, PDFName } from '@cantoo/pdf-lib';
 
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+// pdf.js (~1 MB) and its worker load on first use, not when PDF Studio opens.
+let pdfjsLib: Promise<typeof import('pdfjs-dist')> | null = null;
+function loadPdfJs() {
+  pdfjsLib ??= import('pdfjs-dist').then((m) => {
+    m.GlobalWorkerOptions.workerSrc = workerUrl;
+    return m;
+  });
+  return pdfjsLib;
+}
 
 const assetBase = () => new URL('/pdfjs/', window.location.href).href;
 
@@ -23,6 +30,7 @@ export function isImage(file: File) {
 /** Open with pdf.js. A copy is passed because pdf.js detaches the buffer. */
 export async function openPdfJs(bytes: Uint8Array, password?: string): Promise<PDFDocumentProxy> {
   const base = assetBase();
+  const pdfjs = await loadPdfJs();
   const task = pdfjs.getDocument({
     data: bytes.slice(),
     password,

@@ -95,3 +95,17 @@ export async function encodeImage(file: Blob, s: EncodeSettings): Promise<Encode
 }
 
 export const EXT: Record<OutFormat, string> = { webp: 'webp', avif: 'avif', jpeg: 'jpg', png: 'png' };
+
+/**
+ * Encode a canvas. WebP goes through the bundled libwebp encoder because
+ * WebKit webviews (macOS, Linux) silently return PNG from toBlob('image/webp').
+ */
+export async function encodeCanvas(canvas: HTMLCanvasElement, format: 'png' | 'jpeg' | 'webp', quality = 90): Promise<Uint8Array> {
+  if (format === 'webp') {
+    const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    return new Uint8Array(await encodeInWorker(data, 'webp', quality, false));
+  }
+  const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+  const blob = await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Encoding failed'))), mime, quality / 100));
+  return new Uint8Array(await blob.arrayBuffer());
+}

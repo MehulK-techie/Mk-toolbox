@@ -61,12 +61,14 @@
       "msi",
       "rpm",
       "appimage",
-      "deb"
+      "deb",
+      "app",
+      "dmg"
     ],
     "category": "Utility",
     "license": "MIT",
     "copyright": "MK Toolbox contributors",
-    "shortDescription": "Offline PDF, media, image, QR, OCR and developer toolbox",
+    "shortDescription": "Offline PDF, media, image, QR, OCR and developer toolbox for Windows, macOS, Linux and Android",
     "longDescription": "MK Toolbox is a fast, offline-first utility suite: a zero-upload PDF studio with Markdown to PDF, a bundled yt-dlp/FFmpeg media downloader and trimmer, an image optimizer and QR studio, offline OCR for screenshots and scanned PDFs, a whiteboard, a CORS-free API lab, developer tools and a Markdown scratchpad.",
     "icon": [
       "icons/32x32.png",
@@ -85,6 +87,16 @@
       },
       "appimage": {
         "bundleMediaFramework": false
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15",
+      "signingIdentity": "-",
+      "hardenedRuntime": true,
+      "dmg": {
+        "windowSize": { "width": 660, "height": 400 },
+        "appPosition": { "x": 180, "y": 180 },
+        "applicationFolderPosition": { "x": 480, "y": 180 }
       }
     },
     "windows": {
