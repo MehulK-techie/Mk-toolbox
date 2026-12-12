@@ -1,0 +1,103 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "MK Toolbox",
+  "version": "1.0.0",
+  "identifier": "dev.mk.toolbox",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "MK Toolbox",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 620,
+        "center": true,
+        "dragDropEnabled": false,
+        "backgroundColor": "#09090B",
+        "theme": "Dark"
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self' customprotocol: asset:",
+        "script-src": "'self' 'wasm-unsafe-eval' blob:",
+        "worker-src": "'self' blob:",
+        "connect-src": "'self' ipc: http://ipc.localhost blob: data:",
+        "img-src": "'self' asset: http://asset.localhost blob: data: https://i.ytimg.com https://*.ytimg.com https://*.googleusercontent.com https://*.ggpht.com",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self' data:",
+        "media-src": "'self' blob: asset: http://asset.localhost"
+      },
+      "assetProtocol": {
+        "enable": true,
+        "scope": {
+          "allow": [
+            "$HOME/**",
+            "$DOWNLOAD/**",
+            "$DESKTOP/**",
+            "$DOCUMENT/**",
+            "$VIDEO/**",
+            "$AUDIO/**",
+            "$PICTURE/**",
+            "$TEMP/mk-toolbox/**"
+          ],
+          "requireLiteralLeadingDot": false
+        }
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "msi",
+      "rpm",
+      "appimage",
+      "deb"
+    ],
+    "category": "Utility",
+    "license": "MIT",
+    "copyright": "MK Toolbox contributors",
+    "shortDescription": "Offline PDF, media, image, QR, OCR and developer toolbox",
+    "longDescription": "MK Toolbox is a fast, offline-first utility suite: a zero-upload PDF studio with Markdown to PDF, a bundled yt-dlp/FFmpeg media downloader and trimmer, an image optimizer and QR studio, offline OCR for screenshots and scanned PDFs, a whiteboard, a CORS-free API lab, developer tools and a Markdown scratchpad.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "linux": {
+      "rpm": {
+        "release": "1",
+        "depends": []
+      },
+      "deb": {
+        "depends": []
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      },
+      "wix": {
+        "language": "en-US"
+      }
+    },
+    "externalBin": [
+      "binaries/yt-dlp",
+      "binaries/ffmpeg"
+    ]
+  }
+}

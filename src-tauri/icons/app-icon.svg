@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- MK Toolbox mark: an isometric prism-box whose cyan and coral faces interlock
+       under a lid with a carry handle. Original artwork, MIT licensed with the app. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1A1A21"/>
+      <stop offset="0.55" stop-color="#0E0E13"/>
+      <stop offset="1" stop-color="#07070A"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.42" r="0.55">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.16"/>
+      <stop offset="0.6" stop-color="#FB7185" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="left" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#67E8F9"/>
+      <stop offset="1" stop-color="#0891B2"/>
+    </linearGradient>
+    <linearGradient id="right" x1="1" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#FDA4AF"/>
+      <stop offset="1" stop-color="#E11D48"/>
+    </linearGradient>
+    <linearGradient id="top" x1="0" y1="0.5" x2="1" y2="0.5">
+      <stop offset="0" stop-color="#CFFAFE"/>
+      <stop offset="1" stop-color="#FFE4E6"/>
+    </linearGradient>
+    <linearGradient id="handle" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#FB7185"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+  </defs>
+
+  <!-- obsidian squircle -->
+  <path d="M512 0C880 0 1024 144 1024 512S880 1024 512 1024 0 880 0 512 144 0 512 0Z" fill="url(#bg)"/>
+  <path d="M512 0C880 0 1024 144 1024 512S880 1024 512 1024 0 880 0 512 144 0 512 0Z" fill="url(#halo)"/>
+  <path d="M512 6C876 6 1018 148 1018 512S876 1018 512 1018 6 876 6 512 148 6 512 6Z" fill="none" stroke="url(#rim)" stroke-width="12"/>
+
+  <!-- carry handle (behind the lid) -->
+  <path d="M404 430V352Q404 314 442 314H582Q620 314 620 352V430" fill="none" stroke="url(#handle)" stroke-width="36" stroke-linecap="round"/>
+
+  <g stroke="#0B0B0F" stroke-width="16" stroke-linejoin="round">
+    <!-- cyan face -->
+    <path d="M300 470L512 592V836L300 714Z" fill="url(#left)"/>
+    <!-- coral face -->
+    <path d="M512 592L724 470V714L512 836Z" fill="url(#right)"/>
+    <!-- lid -->
+    <path d="M512 348L724 470L512 592L300 470Z" fill="url(#top)"/>
+  </g>
+
+  <!-- lid opening: the "prism" cut -->
+  <path d="M512 424L620 470L512 518L404 470Z" fill="#0E0E13"/>
+  <!-- interlock: alternating teeth zip the cyan and coral faces together -->
+  <path d="M466 600L512 626V690L466 664Z" fill="#FB7185" stroke="#0B0B0F" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M512 718L558 692V756L512 782Z" fill="#22D3EE" stroke="#0B0B0F" stroke-width="10" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,15 @@
+pub mod api;
+pub mod jobs;
+pub mod store;
+pub mod system;
+
+// Desktop: real implementations that drive the yt-dlp / ffmpeg / tesseract
+// processes. Mobile: same command names, returning a clear "desktop only" error.
+#[cfg_attr(mobile, path = "mobile/ffmpeg.rs")]
+pub mod ffmpeg;
+#[cfg_attr(mobile, path = "mobile/media.rs")]
+pub mod media;
+#[cfg_attr(mobile, path = "mobile/ocr.rs")]
+pub mod ocr;
+#[cfg(desktop)]
+pub mod proc;

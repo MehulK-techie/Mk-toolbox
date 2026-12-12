@@ -1,0 +1,638 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { Check, ChevronDown, Copy, Loader2, Upload, X } from 'lucide-react';
+import { copyText } from '../lib/tauri';
+
+export function cx(...c: (string | false | null | undefined)[]) {
+  return c.filter(Boolean).join(' ');
+}
+
+// ------------------------------------------------------ Sliding indicator
+
+/**
+ * Measures the active child (matched by `selector`) inside `container` so a
+ * single absolutely-positioned pill can glide between items. Re-measures on
+ * resize, so collapsing the sidebar or wrapping tabs keeps it aligned.
+ */
+export function useSlidingIndicator(selector: string, key: unknown) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<CSSProperties | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const a = el.querySelector<HTMLElement>(selector);
+      if (!a) return setBox(null);
+      setBox({ transform: `translate(${a.offsetLeft}px, ${a.offsetTop}px)`, width: a.offsetWidth, height: a.offsetHeight });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [selector, key]);
+  return { ref, box };
+}
+
+// ------------------------------------------------------------------ Button
+
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'subtle';
+const variants: Record<Variant, string> = {
+  primary:
+    'bg-accent text-accent-ink font-medium shadow-[inset_0_1px_0_rgb(255_255_255/0.35),0_1px_2px_rgb(0_0_0/0.4)] hover:bg-accent-strong disabled:bg-accent/40',
+  secondary: 'bg-panel-3 text-fg border border-line hover:border-line-strong hover:bg-[#232328]',
+  subtle: 'bg-white/[0.04] text-fg hover:bg-white/[0.08]',
+  ghost: 'text-muted hover:text-fg hover:bg-white/[0.05]',
+  danger: 'bg-err/10 text-err border border-err/20 hover:bg-err/20',
+};
+
+export function Button({
+  variant = 'secondary',
+  size = 'md',
+  icon,
+  loading,
+  className,
+  children,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md' | 'lg'; icon?: ReactNode; loading?: boolean }) {
+  const sizes = { sm: 'h-7 px-2.5 text-[12px] gap-1.5', md: 'h-8 px-3 text-[13px] gap-2', lg: 'h-10 px-4 text-[13.5px] gap-2' };
+  return (
+    <button
+      type="button"
+      {...rest}
+      disabled={rest.disabled || loading}
+      className={cx(
+        'inline-flex shrink-0 select-none items-center justify-center rounded-lg font-medium whitespace-nowrap transition-[background,border,color,opacity] duration-100 disabled:cursor-not-allowed disabled:opacity-50',
+        sizes[size],
+        variants[variant],
+        className,
+      )}
+    >
+      {loading ? <Loader2 className="size-3.5 animate-spin" /> : icon}
+      {children}
+    </button>
+  );
+}
+
+export function IconButton({
+  label,
+  className,
+  children,
+  active,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; active?: boolean }) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      {...rest}
+      className={cx(
+        'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-white/[0.06] hover:text-fg disabled:opacity-40',
+        active && 'bg-white/[0.08] text-fg',
+        className,
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function CopyButton({ text, label = 'Copy', size = 'sm', variant = 'secondary' }: { text: string; label?: string; size?: 'sm' | 'md'; variant?: Variant }) {
+  const [done, setDone] = useState(false);
+  const toast = useToast();
+  return (
+    <Button
+      size={size}
+      variant={variant}
+      disabled={!text}
+      icon={done ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
+      onClick={async () => {
+        try {
+          await copyText(text);
+          setDone(true);
+          setTimeout(() => setDone(false), 1400);
+        } catch (e) {
+          toast.error(`Copy failed: ${String(e)}`);
+        }
+      }}
+    >
+      {done ? 'Copied' : label}
+    </Button>
+  );
+}
+
+// --------------------------------------------------------------- Segmented
+
+export interface SegOption<T extends string> {
+  value: T;
+  label: ReactNode;
+  icon?: ReactNode;
+  hint?: string;
+  disabled?: boolean;
+}
+
+/** Tactile pill toggle group: the app-wide replacement for radios/selects. */
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  size = 'md',
+  className,
+  full,
+}: {
+  options: SegOption<T>[];
+  value: T;
+  onChange: (v: T) => void;
+  size?: 'sm' | 'md';
+  className?: string;
+  full?: boolean;
+}) {
+  const { ref, box } = useSlidingIndicator('[aria-checked="true"]', `${value}|${options.length}|${size}`);
+  return (
+    <div
+      ref={ref}
+      role="radiogroup"
+      className={cx('relative inline-flex items-center gap-0.5 rounded-[10px] border border-line bg-panel-2 p-0.5', full && 'flex w-full', className)}
+    >
+      {box && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute top-0 left-0 rounded-lg bg-panel-3 shadow-[0_0_0_1px_rgb(255_255_255/0.1),0_1px_3px_rgb(0_0_0/0.5),inset_0_1px_0_rgb(255_255_255/0.06)] transition-[transform,width] duration-300 ease-[var(--ease-out-expo)]"
+          style={box}
+        />
+      )}
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            title={o.hint}
+            disabled={o.disabled}
+            onClick={() => onChange(o.value)}
+            className={cx(
+              'relative inline-flex items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-colors duration-150 disabled:opacity-40',
+              size === 'sm' ? 'h-6 px-2 text-[11.5px]' : 'h-7 px-3 text-[12.5px]',
+              full && 'flex-1',
+              active ? 'text-fg' : 'text-muted hover:text-fg',
+            )}
+          >
+            {o.icon}
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ Switch
+
+export function Switch({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; hint?: ReactNode; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className="group inline-flex items-center gap-2.5 text-left disabled:opacity-50"
+    >
+      <span
+        className={cx(
+          'relative inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full border transition-colors duration-150',
+          checked ? 'border-accent/60 bg-accent' : 'border-line-strong bg-panel-3',
+        )}
+      >
+        <span
+          className={cx(
+            'absolute size-3 rounded-full bg-white shadow transition-transform duration-150',
+            checked ? 'translate-x-[14px]' : 'translate-x-[2px] bg-white/70',
+          )}
+        />
+      </span>
+      {(label || hint) && (
+        <span className="flex flex-col">
+          {label && <span className="text-[12.5px] text-fg">{label}</span>}
+          {hint && <span className="text-[11px] text-subtle">{hint}</span>}
+        </span>
+      )}
+    </button>
+  );
+}
+
+// ------------------------------------------------------------------ Slider
+
+export function Slider({
+  value,
+  onChange,
+  min,
+  max,
+  step = 1,
+  label,
+  format,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  min: number;
+  max: number;
+  step?: number;
+  label?: ReactNode;
+  format?: (v: number) => ReactNode;
+}) {
+  const fill = ((value - min) / (max - min)) * 100;
+  return (
+    <div className="flex w-full flex-col gap-1.5">
+      {label && (
+        <div className="flex items-center justify-between">
+          <span className="text-[12px] text-muted">{label}</span>
+          <span className="font-mono text-[11.5px] text-fg tabular-nums">{format ? format(value) : value}</span>
+        </div>
+      )}
+      <input
+        type="range"
+        className="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        style={{ '--fill': `${fill}%` } as CSSProperties}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ Select
+
+/** Custom popover select (no native <select> anywhere in the app). */
+export function Select<T extends string>({
+  value,
+  options,
+  onChange,
+  className,
+  placeholder = 'Select…',
+}: {
+  value: T | null;
+  options: { value: T; label: ReactNode; hint?: ReactNode }[];
+  onChange: (v: T) => void;
+  className?: string;
+  placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const ref = useRef<HTMLDivElement>(null);
+  const current = options.find((o) => o.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  return (
+    <div ref={ref} className={cx('relative', className)}>
+      <button
+        type="button"
+        className="input flex items-center justify-between gap-2 text-left"
+        onClick={() => {
+          setOpen((o) => !o);
+          setHi(Math.max(0, options.findIndex((o) => o.value === value)));
+        }}
+        onKeyDown={(e) => {
+          if (!open) return;
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setHi((h) => Math.min(options.length - 1, h + 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setHi((h) => Math.max(0, h - 1));
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            onChange(options[hi].value);
+            setOpen(false);
+          } else if (e.key === 'Escape') setOpen(false);
+        }}
+      >
+        <span className={cx('truncate', !current && 'text-subtle')}>{current ? current.label : placeholder}</span>
+        <ChevronDown className="size-3.5 shrink-0 text-subtle" />
+      </button>
+      {open && (
+        <div className="animate-pop-in absolute top-full right-0 left-0 z-40 mt-1 max-h-72 overflow-auto rounded-lg bg-panel-2 p-1 shadow-pop">
+          {options.map((o, i) => (
+            <button
+              key={o.value}
+              type="button"
+              onMouseEnter={() => setHi(i)}
+              onClick={() => {
+                onChange(o.value);
+                setOpen(false);
+              }}
+              className={cx(
+                'flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-[12.5px]',
+                i === hi ? 'bg-white/[0.07] text-fg' : 'text-muted',
+              )}
+            >
+              <span className="truncate">{o.label}</span>
+              <span className="flex items-center gap-2">
+                {o.hint && <span className="font-mono text-[11px] text-subtle">{o.hint}</span>}
+                {o.value === value && <Check className="size-3.5 text-accent" />}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------- Field / Panel
+
+export function Field({ label, hint, children, className }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
+  const id = useId();
+  return (
+    <div className={cx('flex flex-col gap-1.5', className)} id={id}>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="label">{label}</span>
+        {hint && <span className="text-[11px] text-subtle">{hint}</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export function Panel({ children, className, title, actions }: { children: ReactNode; className?: string; title?: ReactNode; actions?: ReactNode }) {
+  return (
+    <section className={cx('rounded-xl border border-line bg-panel', className)}>
+      {(title || actions) && (
+        <header className="flex h-11 items-center justify-between gap-3 border-b border-line px-4">
+          <h3 className="text-[12.5px] font-medium text-fg">{title}</h3>
+          <div className="flex items-center gap-1.5">{actions}</div>
+        </header>
+      )}
+      {children}
+    </section>
+  );
+}
+
+export function Badge({ children, tone = 'neutral', className }: { children: ReactNode; tone?: 'neutral' | 'ok' | 'warn' | 'err' | 'accent'; className?: string }) {
+  const tones = {
+    neutral: 'bg-white/[0.05] text-muted border-line',
+    ok: 'bg-ok/10 text-ok border-ok/20',
+    warn: 'bg-warn/10 text-warn border-warn/20',
+    err: 'bg-err/10 text-err border-err/20',
+    accent: 'bg-accent/10 text-accent border-accent/25',
+  };
+  return <span className={cx('inline-flex h-5 items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium whitespace-nowrap', tones[tone], className)}>{children}</span>;
+}
+
+export function Progress({ value, tone = 'accent', className, indeterminate }: { value: number; tone?: 'accent' | 'ok' | 'err'; className?: string; indeterminate?: boolean }) {
+  const colors = { accent: 'bg-accent', ok: 'bg-ok', err: 'bg-err' };
+  return (
+    <div className={cx('relative h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]', className)}>
+      {indeterminate ? (
+        <div className={cx('absolute inset-y-0 w-1/3 animate-[indeterminate_1.1s_ease-in-out_infinite] rounded-full', colors[tone])} />
+      ) : (
+        <div
+          className={cx('relative h-full overflow-hidden rounded-full transition-[width] duration-300 ease-out', tone === 'accent' ? 'brand-gradient' : colors[tone])}
+          style={{ width: `${Math.max(0, Math.min(100, value))}%` }}
+        >
+          {tone === 'accent' && value > 0 && value < 100 && <span className="progress-sheen absolute inset-0" />}
+        </div>
+      )}
+      <style>{`@keyframes indeterminate{0%{left:-35%}100%{left:100%}}`}</style>
+    </div>
+  );
+}
+
+export function Spinner({ className }: { className?: string }) {
+  return <Loader2 className={cx('size-4 animate-spin text-muted', className)} />;
+}
+
+export function Empty({ icon, title, children }: { icon: ReactNode; title: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+      <div className="mb-1 flex size-10 items-center justify-center rounded-xl border border-line bg-panel-2 text-muted">{icon}</div>
+      <div className="text-[13px] font-medium text-fg">{title}</div>
+      {children && <div className="max-w-sm text-[12px] text-subtle">{children}</div>}
+    </div>
+  );
+}
+
+// --------------------------------------------------------------- Dropzone
+
+/**
+ * HTML5 drop target + click-to-browse. Window-level native drag & drop is
+ * disabled in tauri.conf.json so that the webview receives real File objects.
+ */
+export function Dropzone({
+  onFiles,
+  accept,
+  multiple = true,
+  title,
+  subtitle,
+  compact,
+  className,
+  icon,
+}: {
+  onFiles: (files: File[]) => void;
+  accept?: string;
+  multiple?: boolean;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  compact?: boolean;
+  className?: string;
+  icon?: ReactNode;
+}) {
+  const [over, setOver] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const depth = useRef(0);
+
+  const accepts = useCallback(
+    (f: File) => {
+      if (!accept) return true;
+      return accept.split(',').some((a) => {
+        const t = a.trim().toLowerCase();
+        if (t.startsWith('.')) return f.name.toLowerCase().endsWith(t);
+        if (t.endsWith('/*')) return f.type.startsWith(t.slice(0, -1));
+        return f.type === t;
+      });
+    },
+    [accept],
+  );
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => input.current?.click()}
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && input.current?.click()}
+      onDragEnter={(e) => {
+        e.preventDefault();
+        depth.current++;
+        setOver(true);
+      }}
+      onDragLeave={() => {
+        depth.current = Math.max(0, depth.current - 1);
+        if (!depth.current) setOver(false);
+      }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        depth.current = 0;
+        setOver(false);
+        const files = Array.from(e.dataTransfer.files).filter(accepts);
+        if (files.length) onFiles(multiple ? files : files.slice(0, 1));
+      }}
+      className={cx(
+        'group flex cursor-default flex-col items-center justify-center rounded-xl border border-dashed text-center transition-all duration-200 ease-[var(--ease-spring)] outline-none',
+        compact ? 'gap-1 px-4 py-4' : 'gap-2 px-6 py-10',
+        over ? 'dropzone-active scale-[1.01] border-transparent bg-accent/[0.06]' : 'border-line-strong bg-panel/60 hover:border-white/25 hover:bg-panel',
+        className,
+      )}
+    >
+      <div
+        className={cx(
+          'flex items-center justify-center rounded-xl border border-line bg-panel-2 text-muted transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-translate-y-0.5',
+          compact ? 'size-8' : 'mb-1 size-11',
+          over && '-translate-y-1 scale-110 border-accent/50 text-accent',
+        )}
+      >
+        {icon ?? <Upload className="size-4" />}
+      </div>
+      <div className="text-[13px] font-medium text-fg">{title}</div>
+      {subtitle && <div className="text-[11.5px] text-subtle">{subtitle}</div>}
+      <input
+        ref={input}
+        type="file"
+        hidden
+        accept={accept}
+        multiple={multiple}
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []).filter(accepts);
+          if (files.length) onFiles(files);
+          e.target.value = '';
+        }}
+      />
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ Toasts
+
+type ToastKind = 'info' | 'ok' | 'error';
+interface ToastItem {
+  id: number;
+  kind: ToastKind;
+  msg: ReactNode;
+  action?: { label: string; run: () => void };
+}
+interface ToastApi {
+  info: (m: ReactNode, action?: ToastItem['action']) => void;
+  ok: (m: ReactNode, action?: ToastItem['action']) => void;
+  error: (m: ReactNode) => void;
+}
+const ToastCtx = createContext<ToastApi>({ info: () => {}, ok: () => {}, error: () => {} });
+export const useToast = () => useContext(ToastCtx);
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<ToastItem[]>([]);
+  const nextId = useRef(1);
+  const push = useCallback((kind: ToastKind, msg: ReactNode, action?: ToastItem['action']) => {
+    const id = nextId.current++;
+    setItems((it) => [...it.slice(-3), { id, kind, msg, action }]);
+    setTimeout(() => setItems((it) => it.filter((t) => t.id !== id)), kind === 'error' ? 7000 : 4200);
+  }, []);
+  const api = useRef<ToastApi>({
+    info: (m, a) => push('info', m, a),
+    ok: (m, a) => push('ok', m, a),
+    error: (m) => push('error', m),
+  }).current;
+  return (
+    <ToastCtx.Provider value={api}>
+      {children}
+      <div className="pointer-events-none fixed right-4 bottom-4 z-[100] flex w-[360px] flex-col gap-2">
+        {items.map((t) => (
+          <div
+            key={t.id}
+            className="animate-pop-in pointer-events-auto flex items-start gap-2.5 rounded-xl bg-panel-2 px-3.5 py-3 text-[12.5px] shadow-pop"
+          >
+            <span className={cx('mt-1 size-1.5 shrink-0 rounded-full', t.kind === 'ok' ? 'bg-ok' : t.kind === 'error' ? 'bg-err' : 'bg-accent')} />
+            <div className="selectable min-w-0 flex-1 break-words text-fg">{t.msg}</div>
+            {t.action && (
+              <button
+                type="button"
+                className="shrink-0 rounded-md px-1.5 text-[12px] font-medium text-accent hover:bg-accent/10"
+                onClick={() => {
+                  t.action!.run();
+                  setItems((it) => it.filter((x) => x.id !== t.id));
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
+            <button type="button" className="shrink-0 text-subtle hover:text-fg" onClick={() => setItems((it) => it.filter((x) => x.id !== t.id))}>
+              <X className="size-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </ToastCtx.Provider>
+  );
+}
+
+// ------------------------------------------------------------- Page chrome
+
+export function ToolHeader({ title, description, actions, tabs }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; tabs?: ReactNode }) {
+  return (
+    <div className="flex shrink-0 flex-col gap-3 border-b border-line px-6 pt-5 pb-4">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-[17px] font-semibold tracking-tight text-fg">{title}</h1>
+          {description && <p className="mt-0.5 text-[12.5px] text-muted">{description}</p>}
+        </div>
+        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      </div>
+      {tabs}
+    </div>
+  );
+}
+
+export function StatRow({ items }: { items: { label: string; value: ReactNode; tone?: 'ok' | 'err' | 'accent' }[] }) {
+  return (
+    <div className="grid gap-px overflow-hidden rounded-lg border border-line bg-line" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0,1fr))` }}>
+      {items.map((i) => (
+        <div key={i.label} className="flex flex-col gap-0.5 bg-panel px-3 py-2.5">
+          <span className="text-[10.5px] font-medium tracking-wider text-subtle uppercase">{i.label}</span>
+          <span
+            className={cx(
+              'font-mono text-[14px] tabular-nums',
+              i.tone === 'ok' ? 'text-ok' : i.tone === 'err' ? 'text-err' : i.tone === 'accent' ? 'text-accent' : 'text-fg',
+            )}
+          >
+            {i.value}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -1,0 +1,207 @@
+# Builds every installer when a version tag (v1.2.3) is pushed and attaches
+# them to a GitHub Release:
+#   Windows  → .exe (NSIS) + .msi
+#   Linux    → .rpm (Fedora) + .AppImage + .deb
+#   Android  → .apk (arm64)
+# yt-dlp and ffmpeg are downloaded (checksum-verified) and bundled as sidecars.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.release.outputs.result }}
+    steps:
+      - name: Create draft release
+        id: release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = context.ref.startsWith('refs/tags/') ? context.ref.slice(10) : `manual-${context.runNumber}`;
+            const { data } = await github.rest.repos.createRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: tag,
+              name: `MK Toolbox ${tag}`,
+              draft: true,
+              prerelease: tag.includes('-'),
+              generate_release_notes: true,
+              body: [
+                '### Downloads',
+                '- **Windows**: `*_x64-setup.exe` (recommended) or `*_x64_en-US.msi`',
+                '- **Fedora / RHEL**: `*.x86_64.rpm` (`sudo dnf install ./MK.Toolbox-*.rpm`)',
+                '- **Any Linux**: `*.AppImage` (`chmod +x`, then run)',
+                '- **Android**: `*.apk` (allow "Install unknown apps" for your browser or file manager)',
+                '',
+                'yt-dlp and FFmpeg are bundled; nothing else to install. See THIRD_PARTY_NOTICES.md for their licenses.',
+              ].join('\n'),
+            });
+            return data.id;
+
+  desktop:
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            bundles: nsis,msi
+          - os: ubuntu-22.04
+            bundles: rpm,appimage,deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm xdg-utils
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install npm packages
+        run: npm ci
+
+      - name: Cache sidecar downloads
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.cache/mk-sidecars
+          key: sidecars-${{ runner.os }}-${{ hashFiles('scripts/fetch-sidecars.mjs') }}
+
+      # Strict: a failed download or checksum mismatch fails the release.
+      - name: Fetch yt-dlp + ffmpeg sidecars
+        run: npm run fetch:sidecars
+
+      - name: Build and upload installers
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          args: --bundles ${{ matrix.bundles }}
+
+  android:
+    needs: create-release
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: 27.2.12479018
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install the Android NDK
+        run: |
+          sdkmanager --install "ndk;${NDK_VERSION}"
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install npm packages
+        run: npm ci
+
+      - name: Generate the Android project
+        run: npx tauri android init --ci
+
+      - name: Build APK (arm64)
+        run: npm run build:android -- --target aarch64
+
+      # Sign with your own key when the ANDROID_KEYSTORE* secrets are set
+      # (needed for updates to install over older versions). Otherwise a
+      # throwaway key is generated so the APK still installs.
+      - name: Sign APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          APK_IN=$(find src-tauri/gen/android -name '*-release-unsigned.apk' | head -n1)
+          test -n "$APK_IN"
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > release.jks
+          else
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret; signing with a throwaway key."
+            KEYSTORE_PASSWORD=$(openssl rand -hex 16); KEY_ALIAS=mk-toolbox
+            keytool -genkeypair -keystore release.jks -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" \
+              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=MK Toolbox"
+          fi
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -n1)
+          VERSION=$(node -p "require('./package.json').version")
+          "$BT/zipalign" -f -p 4 "$APK_IN" aligned.apk
+          "$BT/apksigner" sign --ks release.jks --ks-pass "pass:$KEYSTORE_PASSWORD" --ks-key-alias "$KEY_ALIAS" \
+            --out "MK-Toolbox_${VERSION}_arm64.apk" aligned.apk
+          "$BT/apksigner" verify "MK-Toolbox_${VERSION}_arm64.apk"
+          rm -f release.jks
+
+      - name: Upload APK to the release
+        uses: actions/github-script@v7
+        env:
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        with:
+          script: |
+            const fs = require('fs');
+            const name = fs.readdirSync('.').find((f) => f.endsWith('.apk'));
+            await github.rest.repos.uploadReleaseAsset({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: Number(process.env.RELEASE_ID),
+              name,
+              data: fs.readFileSync(name),
+              headers: { 'content-type': 'application/vnd.android.package-archive' },
+            });
+
+  publish:
+    needs: [create-release, desktop, android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the release
+        uses: actions/github-script@v7
+        env:
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        with:
+          script: |
+            await github.rest.repos.updateRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: Number(process.env.RELEASE_ID),
+              draft: false,
+            });

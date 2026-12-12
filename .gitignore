@@ -1,0 +1,9 @@
+node_modules
+dist
+public/tesseract
+public/pdfjs
+public/excalidraw
+src-tauri/target
+src-tauri/gen
+*.log
+src-tauri/binaries

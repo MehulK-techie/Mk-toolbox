@@ -1,0 +1,77 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { api, isTauri, type SystemReport } from './tauri';
+
+interface SystemApi {
+  report: SystemReport | null;
+  loading: boolean;
+  refresh: () => Promise<void>;
+  has: (bin: 'yt-dlp' | 'ffmpeg' | 'tesseract') => boolean;
+}
+
+const Ctx = createContext<SystemApi>({ report: null, loading: false, refresh: async () => {}, has: () => false });
+export const useSystem = () => useContext(Ctx);
+
+export function SystemProvider({ children }: { children: ReactNode }) {
+  const [report, setReport] = useState<SystemReport | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!isTauri) {
+      setReport({
+        os: navigator.userAgent.includes('Windows') ? 'windows' : 'linux',
+        binaries: (['yt-dlp', 'ffmpeg', 'tesseract'] as const).map((name) => ({ name, found: false, path: null, version: null })),
+        localsend: false,
+      });
+      return;
+    }
+    setLoading(true);
+    try {
+      setReport(await api.checkBinaries());
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    // Re-detect when the window regains focus (e.g. after installing a tool).
+    let last = Date.now();
+    const onFocus = () => {
+      if (Date.now() - last > 15000) {
+        last = Date.now();
+        void refresh();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refresh]);
+
+  const has = useCallback((bin: string) => !!report?.binaries.find((b) => b.name === bin)?.found, [report]);
+
+  return <Ctx.Provider value={{ report, loading, refresh, has }}>{children}</Ctx.Provider>;
+}
+
+export interface InstallHint {
+  fedora: string;
+  windows: string;
+  note?: string;
+}
+
+export const INSTALL: Record<'yt-dlp' | 'ffmpeg' | 'tesseract' | 'localsend', InstallHint> = {
+  'yt-dlp': { fedora: 'sudo dnf install -y yt-dlp', windows: 'winget install yt-dlp.yt-dlp' },
+  ffmpeg: {
+    fedora:
+      'sudo dnf install -y https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm && sudo dnf swap -y ffmpeg-free ffmpeg --allowerasing',
+    windows: 'winget install Gyan.FFmpeg',
+    note: 'Fedora: full ffmpeg (with libx264) comes from RPM Fusion; plain “sudo dnf install ffmpeg-free” works for trimming only.',
+  },
+  tesseract: {
+    fedora: 'sudo dnf install -y tesseract tesseract-langpack-eng tesseract-langpack-hin',
+    windows: 'winget install UB-Mannheim.TesseractOCR',
+    note: 'Optional: OCR also works without it using the bundled engine.',
+  },
+  localsend: {
+    fedora: 'flatpak install -y flathub org.localsend.localsend_app',
+    windows: 'winget install LocalSend.LocalSend',
+  },
+};

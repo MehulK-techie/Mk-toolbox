@@ -1,0 +1,46 @@
+[package]
+name = "mk-toolbox"
+version = "1.0.0"
+description = "MK Toolbox: offline-first desktop utility suite"
+authors = ["MK"]
+edition = "2021"
+license = "MIT"
+rust-version = "1.77.2"
+
+[lib]
+name = "mk_toolbox_lib"
+# staticlib/cdylib are what Android (and iOS) load; rlib links the desktop binary.
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-clipboard-manager = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["process", "io-util", "fs", "macros", "rt-multi-thread", "sync", "time"] }
+tokio-util = "0.7"
+which = "7"
+dirs = "6"
+# API Lab HTTP client: rustls + ring + bundled Mozilla roots behaves the same on
+# Windows, Linux and Android (no OpenSSL, no cmake, no JNI verifier setup).
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-webpki-roots", "http2", "charset", "gzip", "brotli", "deflate"] }
+
+# Keep debug builds small: full debug info only for this crate.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

@@ -1,0 +1,68 @@
+{
+  "name": "mk-toolbox",
+  "private": true,
+  "version": "1.0.0",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "postinstall": "node scripts/copy-assets.mjs",
+    "dev": "node scripts/fetch-sidecars.mjs --optional && vite",
+    "build": "node scripts/fetch-sidecars.mjs --optional && tsc -b && vite build",
+    "build:web": "tsc -b && vite build",
+    "build:desktop": "node scripts/fetch-sidecars.mjs && tauri build",
+    "build:android": "tauri android build --apk",
+    "fetch:sidecars": "node scripts/fetch-sidecars.mjs",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "icons": "tauri icon src-tauri/icons/app-icon.svg"
+  },
+  "dependencies": {
+    "@cantoo/fontkit": "^2.0.12",
+    "@cantoo/pdf-lib": "^2.11.1",
+    "@excalidraw/excalidraw": "^0.18.1",
+    "@jsquash/avif": "^2.1.1",
+    "@jsquash/webp": "^1.5.0",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@tesseract.js-data/hin": "^1.0.0",
+    "dompurify": "^3.5.1",
+    "highlight.js": "^11.12.0",
+    "jsqr": "^1.4.0",
+    "lucide-react": "^1.90.0",
+    "marked": "^18.4.1",
+    "papaparse": "^5.7.1",
+    "pdfjs-dist": "^6.5.438",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tesseract.js": "^7.0.0",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/node": "^26.6.12",
+    "@types/papaparse": "^5.5.2",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  },
+  "overrides": {
+    "lodash-es": "^4.18.1",
+    "katex": "^0.19.1",
+    "@excalidraw/excalidraw": {
+      "nanoid": "^3.3.20"
+    },
+    "@excalidraw/mermaid-to-excalidraw": {
+      "nanoid": "^5.1.16"
+    }
+  }
+}
