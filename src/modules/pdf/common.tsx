@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { FileText, Lock, X } from 'lucide-react';
+import type { PageViewport, PDFDocumentProxy } from 'pdfjs-dist';
+import { ChevronLeft, ChevronRight, FileText, Lock, X } from 'lucide-react';
 import { Button, Dropzone, Spinner } from '../../components/ui';
 import { formatBytes, errMsg } from '../../lib/format';
-import { closePdf, isPasswordError, openPdfJs, readFile, thumbnail } from '../../lib/pdf';
+import { closePdf, isPasswordError, openPdfJs, readFile, renderPage, thumbnail } from '../../lib/pdf';
 
 export interface LoadedPdf {
   name: string;
@@ -189,12 +189,56 @@ export function ToolLayout({ main, side, ready = true }: { main: ReactNode; side
         <div className="m-auto w-full max-w-2xl p-6">{main}</div>
       </div>
     );
+  // Container query: on narrow windows (small laptops, split screen) the
+  // settings drop below the work area instead of squeezing it.
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="animate-fade-in min-w-0 flex-1 overflow-y-auto p-6">{main}</div>
-      <aside className="animate-slide-in w-[300px] shrink-0 overflow-y-auto border-l border-line bg-[#0c0c0e] p-5">
-        <div className="flex flex-col gap-5">{side}</div>
-      </aside>
+    <div className="@container flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @2xl:flex-row @2xl:overflow-hidden">
+        <div className="animate-fade-in min-w-0 flex-1 p-6 @2xl:overflow-y-auto">{main}</div>
+        <aside className="animate-slide-in shrink-0 border-line bg-[#0c0c0e] p-5 @max-2xl:border-t @2xl:w-[300px] @2xl:overflow-y-auto @2xl:border-l">
+          <div className="flex flex-col gap-5">{side}</div>
+        </aside>
+      </div>
     </div>
   );
 }
+
+// ------------------------------------------------------------ page preview
+
+export function usePagePreview(pdf: LoadedPdf | null, pageNo: number, maxW: number) {
+  const [view, setView] = useState<{ url: string; w: number; h: number; viewport: PageViewport } | null>(null);
+  useEffect(() => {
+    if (!pdf) return setView(null);
+    let cancelled = false;
+    (async () => {
+      const page = await pdf.doc.getPage(pageNo);
+      const base = page.getViewport({ scale: 1 });
+      const scale = Math.min(maxW / base.width, 760 / base.height);
+      const canvas = await renderPage(page, scale * 2);
+      const viewport = page.getViewport({ scale });
+      if (!cancelled) setView({ url: canvas.toDataURL('image/jpeg', 0.88), w: viewport.width, h: viewport.height, viewport });
+      page.cleanup();
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, pageNo, maxW]);
+  return view;
+}
+
+export function PageNav({ page, count, onChange }: { page: number; count: number; onChange: (n: number) => void }) {
+  return (
+    <div className="flex items-center gap-1">
+      <button type="button" className="rounded-md p-1 text-muted hover:bg-white/5 hover:text-fg disabled:opacity-30" disabled={page <= 1} onClick={() => onChange(page - 1)}>
+        <ChevronLeft className="size-4" />
+      </button>
+      <span className="min-w-16 text-center font-mono text-[12px] text-muted">
+        {page} / {count}
+      </span>
+      <button type="button" className="rounded-md p-1 text-muted hover:bg-white/5 hover:text-fg disabled:opacity-30" disabled={page >= count} onClick={() => onChange(page + 1)}>
+        <ChevronRight className="size-4" />
+      </button>
+    </div>
+  );
+}
+

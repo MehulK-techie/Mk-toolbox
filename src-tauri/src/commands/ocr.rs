@@ -17,8 +17,9 @@ pub struct NativeOcrResult {
     missing: Vec<String>,
 }
 
-/// Raw-body command: the request body is the image bytes and the
-/// `x-ocr-langs` header lists languages ("eng+hin").
+/// Raw-body command: the request body is the image bytes, the `x-ocr-langs`
+/// header lists languages ("eng+hin") and `x-ocr-preserve-spaces: 1` keeps
+/// runs of spaces between words (code, tables).
 #[tauri::command]
 pub async fn ocr_native(request: Request<'_>) -> Result<NativeOcrResult, String> {
     let bin = resolve_binary("tesseract").ok_or("tesseract CLI is not installed")?;
@@ -34,6 +35,8 @@ pub async fn ocr_native(request: Request<'_>) -> Result<NativeOcrResult, String>
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
         .collect();
+
+    let preserve_spaces = request.headers().get("x-ocr-preserve-spaces").and_then(|v| v.to_str().ok()) == Some("1");
 
     // Only ask for languages that are actually installed.
     let list = command(&bin)
@@ -56,6 +59,7 @@ pub async fn ocr_native(request: Request<'_>) -> Result<NativeOcrResult, String>
         .arg(&tmp)
         .arg("stdout")
         .args(["-l", &langs, "--psm", "3"])
+        .args(["-c", if preserve_spaces { "preserve_interword_spaces=1" } else { "preserve_interword_spaces=0" }])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output();

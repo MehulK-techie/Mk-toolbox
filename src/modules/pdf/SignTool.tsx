@@ -1,60 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PageViewport } from 'pdfjs-dist';
 import { degrees, rgb, StandardFonts } from '@cantoo/pdf-lib';
-import { ChevronLeft, ChevronRight, Eraser, ImageUp, PenLine, Stamp } from 'lucide-react';
+import { Eraser, Hash, ImageUp, PenLine, Square, Stamp } from 'lucide-react';
 import { Button, cx, Field, Segmented, Slider, Spinner, Switch, useToast } from '../../components/ui';
 import { useIntent } from '../../lib/nav';
 import { errMsg, formatBytes } from '../../lib/format';
-import { canvasToBytes, loadPdfLib, parseRanges, PDF_FILTER, renderPage, savePdf } from '../../lib/pdf';
+import { canvasToBytes, loadPdfLib, parseRanges, PDF_FILTER, savePdf } from '../../lib/pdf';
 import { revealPath, safeFileName, saveBytes, stripExt } from '../../lib/tauri';
-import { FileCard, PdfLoader, ToolLayout, usePdfFile, type LoadedPdf } from './common';
+import { FileCard, PageNav, PdfLoader, ToolLayout, usePagePreview, usePdfFile } from './common';
 import { useInbox } from '../../lib/inbox';
+import { PageNumbers, Redact } from './StampTools';
 
-type Mode = 'watermark' | 'sign';
+type Mode = 'watermark' | 'numbers' | 'sign' | 'redact';
+const MODES: Mode[] = ['watermark', 'numbers', 'sign', 'redact'];
 const SWATCHES = ['#9ca3af', '#ef4444', '#2563eb', '#16a34a', '#111827', '#f59e0b'];
 
 function hexToRgb(hex: string) {
   const n = parseInt(hex.slice(1), 16);
   return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
-}
-
-// ------------------------------------------------------------ page preview
-
-function usePagePreview(pdf: LoadedPdf | null, pageNo: number, maxW: number) {
-  const [view, setView] = useState<{ url: string; w: number; h: number; viewport: PageViewport } | null>(null);
-  useEffect(() => {
-    if (!pdf) return setView(null);
-    let cancelled = false;
-    (async () => {
-      const page = await pdf.doc.getPage(pageNo);
-      const base = page.getViewport({ scale: 1 });
-      const scale = Math.min(maxW / base.width, 760 / base.height);
-      const canvas = await renderPage(page, scale * 2);
-      const viewport = page.getViewport({ scale });
-      if (!cancelled) setView({ url: canvas.toDataURL('image/jpeg', 0.88), w: viewport.width, h: viewport.height, viewport });
-      page.cleanup();
-    })().catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [pdf, pageNo, maxW]);
-  return view;
-}
-
-function PageNav({ page, count, onChange }: { page: number; count: number; onChange: (n: number) => void }) {
-  return (
-    <div className="flex items-center gap-1">
-      <button type="button" className="rounded-md p-1 text-muted hover:bg-white/5 hover:text-fg disabled:opacity-30" disabled={page <= 1} onClick={() => onChange(page - 1)}>
-        <ChevronLeft className="size-4" />
-      </button>
-      <span className="min-w-16 text-center font-mono text-[12px] text-muted">
-        {page} / {count}
-      </span>
-      <button type="button" className="rounded-md p-1 text-muted hover:bg-white/5 hover:text-fg disabled:opacity-30" disabled={page >= count} onClick={() => onChange(page + 1)}>
-        <ChevronRight className="size-4" />
-      </button>
-    </div>
-  );
 }
 
 // ------------------------------------------------------------------- tool
@@ -63,7 +25,8 @@ export default function SignTool() {
   const intent = useIntent('pdf');
   const [mode, setMode] = useState<Mode>('watermark');
   useEffect(() => {
-    if (intent?.data.mode === 'watermark' || intent?.data.mode === 'sign') setMode(intent.data.mode);
+    const m = intent?.data.mode as Mode | undefined;
+    if (m && MODES.includes(m)) setMode(m);
   }, [intent?.seq, intent?.data.mode]);
   const state = usePdfFile();
   useInbox('pdf:sign', (f) => void state.load(f[0]));
@@ -75,13 +38,19 @@ export default function SignTool() {
           size="sm"
           value={mode}
           onChange={setMode}
+          scroll
           options={[
             { value: 'watermark', label: 'Watermark', icon: <Stamp className="size-3.5" /> },
+            { value: 'numbers', label: 'Page numbers', icon: <Hash className="size-3.5" /> },
             { value: 'sign', label: 'E-Sign', icon: <PenLine className="size-3.5" /> },
+            { value: 'redact', label: 'Redact', icon: <Square className="size-3.5 fill-current" /> },
           ]}
         />
       </div>
-      {mode === 'watermark' ? <Watermark state={state} /> : <Sign state={state} />}
+      {mode === 'watermark' && <Watermark state={state} />}
+      {mode === 'numbers' && <PageNumbers state={state} />}
+      {mode === 'sign' && <Sign state={state} />}
+      {mode === 'redact' && <Redact state={state} />}
     </div>
   );
 }

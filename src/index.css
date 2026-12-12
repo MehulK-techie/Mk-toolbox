@@ -217,6 +217,11 @@
   .md-preview table { @apply my-3 w-full border-collapse text-[12.5px]; }
   .md-preview th, .md-preview td { @apply border border-line px-2 py-1 text-left; }
   .md-preview input[type="checkbox"] { @apply mr-1.5 align-middle; }
+  .md-preview .math-block { @apply my-3 overflow-x-auto overflow-y-hidden py-1; }
+  .md-preview .katex { font-size: 1.08em; }
+  .md-preview .katex-display { @apply my-0; }
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
 }
 
 input[type="range"].range {

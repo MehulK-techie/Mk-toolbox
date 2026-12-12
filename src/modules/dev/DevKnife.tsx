@@ -1,13 +1,8 @@
-import { Braces, Code2, Diff, FileJson, KeyRound, Regex, Shuffle } from 'lucide-react';
+import { lazy } from 'react';
+import { Binary, Braces, Code2, Diff, FileJson, KeyRound, Regex, Shuffle } from 'lucide-react';
 import { Segmented, ToolHeader } from '../../components/ui';
+import { LazyPanes } from '../../components/LazyPanes';
 import { useNav } from '../../lib/nav';
-import JsonTool from './JsonTool';
-import ConvertTool from './ConvertTool';
-import JwtTool from './JwtTool';
-import RegexTool from './RegexTool';
-import TextDiffTool from './TextDiffTool';
-import GenTool from './GenTool';
-import CodeCardTool from './CodeCardTool';
 
 const TABS = [
   { value: 'json', label: 'JSON', icon: <Braces className="size-3.5" />, desc: 'Format, validate and diff JSON.' },
@@ -15,10 +10,23 @@ const TABS = [
   { value: 'jwt', label: 'JWT', icon: <KeyRound className="size-3.5" />, desc: 'Decode and inspect JSON Web Tokens.' },
   { value: 'regex', label: 'Regex & Encoding', icon: <Regex className="size-3.5" />, desc: 'Test regular expressions; Base64 and URL encoding.' },
   { value: 'diff', label: 'Diff', icon: <Diff className="size-3.5" />, desc: 'Compare two texts line by line with word highlights.' },
+  { value: 'bits', label: 'Bits & Bases', icon: <Binary className="size-3.5" />, desc: "Number bases, two's complement, bitwise ops and shifts, ASCII/Unicode, Unix time." },
   { value: 'gen', label: 'Generators', icon: <Shuffle className="size-3.5" />, desc: 'Strong passwords, UUID v4/v7 and file checksums.' },
   { value: 'card', label: 'Code Card', icon: <Code2 className="size-3.5" />, desc: 'Turn a snippet into a crisp, shareable PNG.' },
 ] as const;
 type Tab = (typeof TABS)[number]['value'];
+
+// One chunk per tab (Code Card pulls in the syntax highlighter, for example).
+const PANES = [
+  { value: 'json' as const, Component: lazy(() => import('./JsonTool')) },
+  { value: 'convert' as const, Component: lazy(() => import('./ConvertTool')) },
+  { value: 'jwt' as const, Component: lazy(() => import('./JwtTool')) },
+  { value: 'regex' as const, Component: lazy(() => import('./RegexTool')) },
+  { value: 'diff' as const, Component: lazy(() => import('./TextDiffTool')) },
+  { value: 'bits' as const, Component: lazy(() => import('./BitsTool')) },
+  { value: 'gen' as const, Component: lazy(() => import('./GenTool')) },
+  { value: 'card' as const, Component: lazy(() => import('./CodeCardTool')) },
+];
 
 export default function DevKnife() {
   const nav = useNav();
@@ -32,19 +40,9 @@ export default function DevKnife() {
             {TABS.find((t) => t.value === tab)!.desc} <span className="text-subtle">Runs locally; nothing leaves this machine.</span>
           </>
         }
-        tabs={<Segmented value={tab} onChange={(v) => nav.go('dev', v)} options={TABS.map(({ value, label, icon }) => ({ value, label, icon }))} />}
+        tabs={<Segmented scroll value={tab} onChange={(v) => nav.go('dev', v)} options={TABS.map(({ value, label, icon }) => ({ value, label, icon }))} />}
       />
-      {TABS.map((t) => (
-        <div key={t.value} className="flex min-h-0 flex-1 flex-col" hidden={tab !== t.value}>
-          {t.value === 'json' && <JsonTool />}
-          {t.value === 'convert' && <ConvertTool />}
-          {t.value === 'jwt' && <JwtTool />}
-          {t.value === 'regex' && <RegexTool />}
-          {t.value === 'diff' && <TextDiffTool />}
-          {t.value === 'gen' && <GenTool />}
-          {t.value === 'card' && <CodeCardTool />}
-        </div>
-      ))}
+      <LazyPanes active={tab} panes={PANES} />
     </>
   );
 }

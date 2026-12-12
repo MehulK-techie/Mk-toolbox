@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { Badge, Button, CopyButton, cx, IconButton, Progress, Switch, ToolHeader, useToast } from '../../components/ui';
 import { useIntent } from '../../lib/nav';
-import { INSTALL, useSystem } from '../../lib/system';
+import { INSTALL, installOs, useSystem } from '../../lib/system';
 import { api, getOutputDir, invoke, isTauri, onEvent, pickFolder, revealPath } from '../../lib/tauri';
 import { errMsg, formatBytes, formatDuration, formatSpeed, uid } from '../../lib/format';
 
@@ -201,7 +201,7 @@ export default function MediaDownloader() {
   const ytMissing = report && !android && !has('yt-dlp');
   const ffMissing = report && !android && !has('ffmpeg');
   const hasInput = !!url.trim() || !!info || inspecting;
-  const os = report?.os === 'windows' ? 'windows' : 'fedora';
+  const os = installOs(report?.os);
   const active = queue.filter((q) => q.status === 'starting' || q.status === 'downloading' || q.status === 'processing').length;
 
   const formats = useMemo(() => (info?.formats ?? []).filter((f) => f.kind !== 'audio' || f.abr), [info]);

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronsLeft, ChevronsRight, Copy, RefreshCw, Search, Send, Terminal } from 'lucide-react';
 import { MODULES, useNav, type ModuleGroup } from '../lib/nav';
-import { INSTALL, useSystem } from '../lib/system';
+import { INSTALL, installOs, useSystem } from '../lib/system';
 import { api, copyText, isTauri } from '../lib/tauri';
 import { errMsg } from '../lib/format';
 import { Badge, cx, IconButton, Spinner, useSlidingIndicator, useToast } from './ui';
+import { kbdLabel, shortcut } from '../lib/platform';
 
 export function Sidebar({ collapsed, onToggle, onOpenPalette }: { collapsed: boolean; onToggle: () => void; onOpenPalette: () => void }) {
   const nav = useNav();
@@ -19,7 +20,7 @@ export function Sidebar({ collapsed, onToggle, onOpenPalette }: { collapsed: boo
       <button
         type="button"
         onClick={() => nav.go('home')}
-        title="Home (Ctrl+0)"
+        title={`Home (${shortcut('0')})`}
         className={cx('group flex h-12 items-center gap-2.5 px-3.5 text-left', collapsed && 'justify-center px-0')}
       >
         <img
@@ -43,7 +44,7 @@ export function Sidebar({ collapsed, onToggle, onOpenPalette }: { collapsed: boo
         <button
           type="button"
           onClick={onOpenPalette}
-          title="Command palette (Ctrl+K)"
+          title={`Command palette (${shortcut('K')})`}
           className={cx(
             'flex h-8 w-full items-center gap-2 rounded-lg border border-line bg-panel text-muted transition-colors hover:border-line-strong hover:text-fg',
             collapsed ? 'justify-center' : 'px-2.5',
@@ -53,7 +54,7 @@ export function Sidebar({ collapsed, onToggle, onOpenPalette }: { collapsed: boo
           {!collapsed && (
             <>
               <span className="flex-1 text-left text-[12.5px]">Jump to…</span>
-              <span className="kbd">Ctrl K</span>
+              <span className="kbd">{kbdLabel('K')}</span>
             </>
           )}
         </button>
@@ -71,12 +72,12 @@ export function Sidebar({ collapsed, onToggle, onOpenPalette }: { collapsed: boo
         <button
           type="button"
           onClick={onToggle}
-          title={collapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
+          title={`${collapsed ? 'Expand' : 'Collapse'} sidebar (${shortcut('B')})`}
           className={cx('flex h-7 items-center gap-2 rounded-lg text-[12px] text-subtle hover:bg-white/[0.04] hover:text-muted', collapsed ? 'justify-center' : 'px-2.5')}
         >
           {collapsed ? <ChevronsRight className="size-3.5" /> : <ChevronsLeft className="size-3.5" />}
           {!collapsed && <span className="flex-1 text-left">Collapse</span>}
-          {!collapsed && <span className="kbd">Ctrl B</span>}
+          {!collapsed && <span className="kbd">{kbdLabel('B')}</span>}
         </button>
       </div>
     </aside>
@@ -92,7 +93,7 @@ function DesktopOnly({ children }: { children: ReactNode }) {
 const GROUPS: { id: ModuleGroup; label: string }[] = [
   { id: 'home', label: '' },
   { id: 'core', label: 'Tools' },
-  { id: 'devdesign', label: 'Dev & Design' },
+  { id: 'devdesign', label: 'Developer & Studio' },
 ];
 
 function ModuleNav({ collapsed }: { collapsed: boolean }) {
@@ -118,7 +119,7 @@ function ModuleNav({ collapsed }: { collapsed: boolean }) {
                 key={m.id}
                 type="button"
                 data-active={active}
-                title={collapsed ? `${m.label} (Ctrl+${m.key})` : undefined}
+                title={`${m.label} (${shortcut(m.key)})`}
                 onClick={() => nav.go(m.id)}
                 className={cx(
                   'group relative flex h-8 shrink-0 items-center gap-2.5 rounded-lg text-[13px] transition-colors',
@@ -133,7 +134,8 @@ function ModuleNav({ collapsed }: { collapsed: boolean }) {
                 {!collapsed && (
                   <>
                     <span className="flex-1 truncate text-left">{m.label}</span>
-                    <span className={cx('font-mono text-[10px] text-subtle transition-opacity', !active && 'opacity-0 group-hover:opacity-100')}>⌃{m.key}</span>
+                    {/* Overlays the label end on hover instead of reserving width, so names never truncate. */}
+                    <span className="kbd pointer-events-none absolute right-2 opacity-0 shadow-[-10px_0_10px_#0c0c0e] transition-opacity duration-150 group-hover:opacity-100">{kbdLabel(m.key)}</span>
                   </>
                 )}
               </button>
@@ -161,7 +163,7 @@ function LocalSendButton({ collapsed }: { collapsed: boolean }) {
           await api.launchLocalSend();
           toast.ok('LocalSend launched');
         } catch (e) {
-          const os = report?.os === 'windows' ? 'windows' : 'fedora';
+          const os = installOs(report?.os);
           toast.error(
             <span>
               {errMsg(e).split('.')[0]}. Install with: <code className="font-mono text-[11.5px] text-accent">{INSTALL.localsend[os]}</code>
@@ -202,7 +204,7 @@ function BinaryStatusPill({ collapsed }: { collapsed: boolean }) {
     };
   }, [open]);
 
-  const os = report?.os === 'windows' ? 'windows' : 'fedora';
+  const os = installOs(report?.os);
 
   return (
     <div ref={ref} className="relative">
@@ -233,7 +235,7 @@ function BinaryStatusPill({ collapsed }: { collapsed: boolean }) {
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
             <div>
               <div className="text-[13px] font-medium">System binaries</div>
-              <div className="text-[11.5px] text-subtle">Bundled sidecars first, then PATH · {os === 'windows' ? 'Windows' : 'Linux / Fedora'}</div>
+              <div className="text-[11.5px] text-subtle">Bundled sidecars first, then PATH · {os === 'windows' ? 'Windows' : os === 'macos' ? 'macOS' : 'Linux / Fedora'}</div>
             </div>
             <IconButton label="Re-detect" onClick={() => void refresh()}>
               <RefreshCw className={cx('size-3.5', loading && 'animate-spin')} />
@@ -265,7 +267,7 @@ function BinaryStatusPill({ collapsed }: { collapsed: boolean }) {
                 {!b.found && (
                   <>
                     <InstallCmd cmd={INSTALL[b.name][os]} primary />
-                    <InstallCmd cmd={INSTALL[b.name][os === 'windows' ? 'fedora' : 'windows']} />
+                    {os !== 'macos' && <InstallCmd cmd={INSTALL[b.name][os === 'windows' ? 'fedora' : 'windows']} />}
                     {INSTALL[b.name].note && <div className="text-[11px] text-subtle">{INSTALL[b.name].note}</div>}
                   </>
                 )}

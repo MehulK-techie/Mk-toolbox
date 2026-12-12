@@ -32,7 +32,16 @@ type Block =
   | { t: 'code'; text: string }
   | { t: 'hr' }
   | { t: 'table'; head: Run[][]; rows: Run[][][] }
-  | { t: 'image'; src: string; alt: string };
+  | { t: 'image'; src: string; alt: string; scale?: number; center?: boolean };
+
+/** <img data-scale="0.25" data-align="center">: hi-DPI images (e.g. rendered equations). */
+const imageBlock = (img: Element): Block => ({
+  t: 'image',
+  src: img.getAttribute('src') ?? '',
+  alt: img.getAttribute('alt') ?? '',
+  scale: Number(img.getAttribute('data-scale')) || undefined,
+  center: img.getAttribute('data-align') === 'center',
+});
 
 const BLOCK_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'BLOCKQUOTE', 'PRE', 'HR', 'TABLE', 'DIV', 'SECTION', 'ARTICLE', 'MAIN', 'HEADER', 'FOOTER', 'FIGURE', 'IMG', 'DL', 'DETAILS']);
 
@@ -92,7 +101,7 @@ function toBlocks(parent: Node): Block[] {
     else if (tag === 'P') {
       const runs = trimRuns(inlineRuns(n));
       if (runs.length) blocks.push({ t: 'para', runs });
-      n.querySelectorAll(':scope > img').forEach((img) => blocks.push({ t: 'image', src: img.getAttribute('src') ?? '', alt: img.getAttribute('alt') ?? '' }));
+      n.querySelectorAll(':scope > img').forEach((img) => blocks.push(imageBlock(img)));
     } else if (tag === 'UL' || tag === 'OL')
       blocks.push({
         t: 'list',
@@ -105,7 +114,7 @@ function toBlocks(parent: Node): Block[] {
     else if (tag === 'BLOCKQUOTE') blocks.push({ t: 'quote', blocks: toBlocks(n) });
     else if (tag === 'PRE') blocks.push({ t: 'code', text: (n.textContent ?? '').replace(/\n$/, '') });
     else if (tag === 'HR') blocks.push({ t: 'hr' });
-    else if (tag === 'IMG') blocks.push({ t: 'image', src: n.getAttribute('src') ?? '', alt: n.getAttribute('alt') ?? '' });
+    else if (tag === 'IMG') blocks.push(imageBlock(n));
     else if (tag === 'TABLE') {
       const rows = Array.from(n.querySelectorAll('tr'));
       const cells = (tr: Element) => Array.from(tr.children).map((c) => trimRuns(inlineRuns(c, c.tagName === 'TH' ? { bold: true } : {})));
@@ -375,12 +384,12 @@ export async function renderPdf(blocks: Block[], opts: MdPdfOptions): Promise<Ui
             y -= fs * 0.5;
             break;
           }
-          const scale = Math.min(1, width / img.width, (H - M * 2) / img.height);
+          const scale = Math.min(blk.scale ?? 1, width / img.width, (H - M * 2) / img.height);
           const w = img.width * scale;
           const h = img.height * scale;
           ensure(h + 6);
           y -= h;
-          page.drawImage(img, { x, y, width: w, height: h });
+          page.drawImage(img, { x: blk.center ? x + (width - w) / 2 : x, y, width: w, height: h });
           y -= fs * 0.8;
           break;
         }

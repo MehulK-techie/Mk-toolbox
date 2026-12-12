@@ -1,13 +1,14 @@
 import { useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { degrees, PDFDocument } from '@cantoo/pdf-lib';
-import { Combine, FilePlus2, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
+import { CheckSquare, Combine, Copy, FilePlus2, RotateCcw, RotateCw, ScanSearch, Square, Trash2, X } from 'lucide-react';
 import { Badge, Button, cx, Dropzone, Empty, StatRow, useToast } from '../../components/ui';
 import { errMsg, formatBytes, uid } from '../../lib/format';
-import { closePdf, isPasswordError, isPdf, loadPdfLib, openPdfJs, PDF_FILTER, readFile, savePdf } from '../../lib/pdf';
+import { closePdf, isPasswordError, isPdf, loadPdfLib, openPdfJs, PDF_FILTER, readFile, renderPage, savePdf } from '../../lib/pdf';
 import { revealPath, saveBytes } from '../../lib/tauri';
 import { PageThumb, ToolLayout } from './common';
 import { useInbox } from '../../lib/inbox';
+import { MOD } from '../../lib/platform';
 
 interface SrcDoc {
   id: string;
@@ -74,8 +75,38 @@ export default function MergeTool() {
     setSelected(new Set());
   };
 
-  const rotate = (keys: string[], by: number) =>
-    setPages((ps) => ps.map((p) => (keys.includes(p.key) ? { ...p, rotation: (p.rotation + by + 360) % 360 } : p)));
+  const [scanning, setScanning] = useState(false);
+  const rotate = (keys: string[] | 'all', by: number) =>
+    setPages((ps) => ps.map((p) => (keys === 'all' || keys.includes(p.key) ? { ...p, rotation: (p.rotation + by + 360) % 360 } : p)));
+  /** Insert a copy of each page right after it. */
+  const duplicate = (keys: string[]) =>
+    setPages((ps) => ps.flatMap((p) => (keys.includes(p.key) ? [p, { ...p, key: uid('pg') }] : [p])));
+
+  /** Select pages that are (almost) blank so they can be deleted in one go. */
+  const findBlank = async () => {
+    setScanning(true);
+    try {
+      const blank: string[] = [];
+      for (const p of pages) {
+        const page = await docById(p.docId).doc.getPage(p.index + 1);
+        const vp = page.getViewport({ scale: 1 });
+        const c = await renderPage(page, 96 / Math.max(vp.width, vp.height));
+        page.cleanup();
+        const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+        let ink = 0;
+        for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] < 690) ink++;
+        c.width = c.height = 0;
+        if (ink / (px.length / 4) < 0.002) blank.push(p.key);
+      }
+      setSelected(new Set(blank));
+      if (blank.length) toast.info(`${blank.length} blank-looking page${blank.length === 1 ? '' : 's'} selected. Review, then press Delete.`);
+      else toast.info('No blank pages found');
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setScanning(false);
+    }
+  };
   const remove = (keys: string[]) => {
     setPages((ps) => ps.filter((p) => !keys.includes(p.key)));
     setSelected((s) => new Set([...s].filter((k) => !keys.includes(k))));
@@ -160,21 +191,38 @@ export default function MergeTool() {
               <AddMore onFiles={(f) => void addFiles(f)} loading={loading} />
             </div>
 
-            {sel.length > 0 && (
-              <div className="animate-fade-in sticky top-0 z-10 flex items-center gap-2 rounded-xl border border-line bg-panel-2/95 px-3 py-2 backdrop-blur">
-                <Badge tone="accent">{sel.length} selected</Badge>
-                <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} onClick={() => rotate(sel, -90)}>
-                  Rotate left
+            {pages.length > 0 && (
+              <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-panel-2/95 px-2 py-1.5 backdrop-blur">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={sel.length === pages.length ? <CheckSquare className="size-3.5" /> : <Square className="size-3.5" />}
+                  onClick={() => setSelected(sel.length === pages.length ? new Set() : new Set(pages.map((p) => p.key)))}
+                >
+                  {sel.length === pages.length ? 'Select none' : 'Select all'}
                 </Button>
-                <Button size="sm" variant="ghost" icon={<RotateCw className="size-3.5" />} onClick={() => rotate(sel, 90)}>
-                  Rotate right
-                </Button>
-                <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} onClick={() => remove(sel)}>
-                  Delete
-                </Button>
-                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>
-                  Clear selection
-                </Button>
+                {sel.length > 0 ? (
+                  <>
+                    <Badge tone="accent">{sel.length} selected</Badge>
+                    <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} onClick={() => rotate(sel, -90)} aria-label="Rotate selected left" title="Rotate selected 90° left" />
+                    <Button size="sm" variant="ghost" icon={<RotateCw className="size-3.5" />} onClick={() => rotate(sel, 90)} aria-label="Rotate selected right" title="Rotate selected 90° right" />
+                    <Button size="sm" variant="ghost" icon={<Copy className="size-3.5" />} onClick={() => duplicate(sel)}>
+                      Duplicate
+                    </Button>
+                    <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} onClick={() => remove(sel)}>
+                      Delete
+                    </Button>
+                  </>
+                ) : (
+                  <Button size="sm" variant="ghost" icon={<ScanSearch className="size-3.5" />} loading={scanning} onClick={() => void findBlank()} title="Select pages with (almost) no ink">
+                    Find blank pages
+                  </Button>
+                )}
+                <span className="ml-auto flex items-center gap-1">
+                  <span className="hidden text-[11.5px] text-subtle sm:inline">Rotate all</span>
+                  <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} onClick={() => rotate('all', -90)} aria-label="Rotate all left" title="Rotate every page 90° left" />
+                  <Button size="sm" variant="ghost" icon={<RotateCw className="size-3.5" />} onClick={() => rotate('all', 90)} aria-label="Rotate all right" title="Rotate every page 90° right" />
+                </span>
               </div>
             )}
 
@@ -234,6 +282,9 @@ export default function MergeTool() {
                           <MiniBtn label="Rotate right" onClick={() => rotate([p.key], 90)}>
                             <RotateCw className="size-3" />
                           </MiniBtn>
+                          <MiniBtn label="Duplicate page" onClick={() => duplicate([p.key])}>
+                            <Copy className="size-3" />
+                          </MiniBtn>
                           <MiniBtn label="Delete page" onClick={() => remove([p.key])}>
                             <Trash2 className="size-3" />
                           </MiniBtn>
@@ -274,7 +325,8 @@ export default function MergeTool() {
           )}
           <div className="flex flex-col gap-1.5 text-[11.5px] leading-relaxed text-subtle">
             <span className="label mb-0.5">Tips</span>
-            <span>Drag pages to reorder. Click to select, Ctrl/Shift-click for multiple, then rotate or delete them together. Dragging a selected page moves the whole selection.</span>
+            <span>Drag pages to reorder, even between files. Click to select, {MOD}/Shift-click for multiple, then rotate, duplicate or delete them together. Dragging a selected page moves the whole selection.</span>
+            <span>“Find blank pages” selects scanner blanks and separator sheets so you can delete them in one click.</span>
           </div>
         </>
       }

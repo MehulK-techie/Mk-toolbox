@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, Search } from 'lucide-react';
 import { COMMANDS, fuzzyScore, MODULES, useNav, type PaletteCommand } from '../lib/nav';
 import { cx } from './ui';
+import { MOD } from '../lib/platform';
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const nav = useNav();
@@ -102,7 +103,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             <span className="kbd">↵</span> open
           </span>
           <span className="ml-auto flex items-center gap-1.5">
-            <span className="kbd">Ctrl 0–8</span> switch module
+            <span className="kbd">{MOD} 0–8</span> switch module
           </span>
         </div>
       </div>

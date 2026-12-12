@@ -1,16 +1,38 @@
 // Offline OCR. Uses the native `tesseract` CLI when installed (fast), else the
 // bundled tesseract.js (WASM + eng/hin data shipped in /public/tesseract).
-import { createWorker, OEM, type Worker } from 'tesseract.js';
+// tesseract.js itself is imported on first use so it never weighs on startup.
+import type { Worker } from 'tesseract.js';
 import { invokeRaw, isTauri } from './tauri';
 
 export type OcrLang = 'eng' | 'hin';
 export type OcrEngine = 'auto' | 'bundled' | 'native';
+
+export interface OcrBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+export interface OcrWord {
+  text: string;
+  bbox: OcrBox;
+}
+export interface OcrLine {
+  words: OcrWord[];
+  bbox: OcrBox;
+  /** Index of the paragraph this line belongs to (blank line between paragraphs). */
+  para: number;
+}
 
 export interface OcrResult {
   text: string;
   engine: 'bundled' | 'native';
   confidence?: number;
   note?: string;
+  /** Word boxes in image pixels (only when `layout` was requested). */
+  lines?: OcrLine[];
+  /** Size of the recognized image in pixels (only with `layout`). */
+  size?: { w: number; h: number };
 }
 
 let worker: Worker | null = null;
@@ -19,6 +41,7 @@ let progressCb: ((p: number, status: string) => void) | null = null;
 
 async function getWorker(langs: string): Promise<Worker> {
   if (worker && workerLangs === langs) return worker;
+  const { createWorker, OEM } = await import('tesseract.js');
   const base = new URL('/tesseract/', window.location.href).href;
   if (worker) {
     await worker.reinitialize(langs, OEM.LSTM_ONLY);
@@ -53,19 +76,39 @@ export async function imageToPngBytes(src: Blob | HTMLCanvasElement): Promise<Ui
   return new Uint8Array(await blob.arrayBuffer());
 }
 
+async function imageSize(src: Blob | HTMLCanvasElement): Promise<{ w: number; h: number }> {
+  if (src instanceof HTMLCanvasElement) return { w: src.width, h: src.height };
+  const bmp = await createImageBitmap(src);
+  const size = { w: bmp.width, h: bmp.height };
+  bmp.close();
+  return size;
+}
+
 export async function recognize(
   image: Blob | HTMLCanvasElement,
-  opts: { langs: OcrLang[]; engine: OcrEngine; nativeAvailable: boolean; onProgress?: (p: number, status: string) => void },
+  opts: {
+    langs: OcrLang[];
+    engine: OcrEngine;
+    nativeAvailable: boolean;
+    onProgress?: (p: number, status: string) => void;
+    /** Keep runs of spaces between words (code, tables). */
+    preserveSpaces?: boolean;
+    /** Also return word boxes (forces the bundled engine: the CLI path returns text only). */
+    layout?: boolean;
+  },
 ): Promise<OcrResult> {
   const langs = (opts.langs.length ? opts.langs : ['eng']).join('+');
-  const useNative = isTauri && opts.nativeAvailable && (opts.engine === 'native' || opts.engine === 'auto');
+  const useNative = !opts.layout && isTauri && opts.nativeAvailable && (opts.engine === 'native' || opts.engine === 'auto');
   if (opts.engine === 'native' && !opts.nativeAvailable) throw new Error('Native tesseract is not installed; use the bundled engine.');
 
   if (useNative) {
     opts.onProgress?.(0.15, 'running native tesseract');
     try {
       const png = await imageToPngBytes(image);
-      const res = await invokeRaw<{ text: string; languages: string; missing: string[] }>('ocr_native', png, { 'x-ocr-langs': langs });
+      const res = await invokeRaw<{ text: string; languages: string; missing: string[] }>('ocr_native', png, {
+        'x-ocr-langs': langs,
+        'x-ocr-preserve-spaces': opts.preserveSpaces ? '1' : '0',
+      });
       opts.onProgress?.(1, 'done');
       return {
         text: res.text.trim(),
@@ -81,9 +124,51 @@ export async function recognize(
   progressCb = opts.onProgress ?? null;
   try {
     const w = await getWorker(langs);
-    const { data } = await w.recognize(image);
-    return { text: data.text.trim(), engine: 'bundled', confidence: data.confidence };
+    await w.setParameters({ preserve_interword_spaces: opts.preserveSpaces ? '1' : '0' });
+    const { data } = await w.recognize(image, {}, { text: true, blocks: !!opts.layout });
+    const res: OcrResult = { text: data.text.trim(), engine: 'bundled', confidence: data.confidence };
+    if (opts.layout) {
+      const lines: OcrLine[] = [];
+      let para = 0;
+      for (const b of data.blocks ?? [])
+        for (const p of b.paragraphs) {
+          for (const l of p.lines) {
+            const words = l.words.filter((wd) => wd.text.trim()).map((wd) => ({ text: wd.text, bbox: wd.bbox }));
+            if (words.length) lines.push({ words, bbox: l.bbox, para });
+          }
+          para++;
+        }
+      res.lines = lines;
+      res.size = await imageSize(image);
+    }
+    return res;
   } finally {
     progressCb = null;
   }
+}
+
+/**
+ * Rebuild text from word boxes with leading indentation restored (tesseract's
+ * plain text drops it), which keeps code snippets and nested lists readable.
+ */
+export function layoutText(lines: OcrLine[]): string {
+  if (!lines.length) return '';
+  const widths: number[] = [];
+  for (const l of lines) for (const w of l.words) if (w.text.length >= 2) widths.push((w.bbox.x1 - w.bbox.x0) / w.text.length);
+  widths.sort((a, b) => a - b);
+  const charW = widths[Math.floor(widths.length / 2)] || 10;
+  const left = Math.min(...lines.map((l) => l.bbox.x0));
+  const out: string[] = [];
+  let prevPara = lines[0].para;
+  for (const l of lines) {
+    if (l.para !== prevPara) out.push('');
+    prevPara = l.para;
+    let s = ' '.repeat(Math.max(0, Math.round((l.bbox.x0 - left) / charW)));
+    l.words.forEach((w, i) => {
+      if (i > 0) s += ' '.repeat(Math.max(1, Math.round((w.bbox.x0 - l.words[i - 1].bbox.x1) / charW)));
+      s += w.text;
+    });
+    out.push(s.trimEnd());
+  }
+  return out.join('\n');
 }

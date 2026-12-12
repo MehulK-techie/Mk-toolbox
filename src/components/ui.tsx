@@ -50,7 +50,7 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'subtle';
 const variants: Record<Variant, string> = {
   primary:
     'bg-accent text-accent-ink font-medium shadow-[inset_0_1px_0_rgb(255_255_255/0.35),0_1px_2px_rgb(0_0_0/0.4)] hover:bg-accent-strong disabled:bg-accent/40',
-  secondary: 'bg-panel-3 text-fg border border-line hover:border-line-strong hover:bg-[#232328]',
+  secondary: 'bg-panel-3 text-fg border border-line shadow-[inset_0_1px_0_rgb(255_255_255/0.04)] hover:border-line-strong hover:bg-[#232328]',
   subtle: 'bg-white/[0.04] text-fg hover:bg-white/[0.08]',
   ghost: 'text-muted hover:text-fg hover:bg-white/[0.05]',
   danger: 'bg-err/10 text-err border border-err/20 hover:bg-err/20',
@@ -65,14 +65,15 @@ export function Button({
   children,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md' | 'lg'; icon?: ReactNode; loading?: boolean }) {
-  const sizes = { sm: 'h-7 px-2.5 text-[12px] gap-1.5', md: 'h-8 px-3 text-[13px] gap-2', lg: 'h-10 px-4 text-[13.5px] gap-2' };
+  // Three fixed heights (28 / 32 / 40 px) keep rows of mixed buttons aligned.
+  const sizes = { sm: 'h-7 px-2.5 text-[12px] gap-1.5', md: 'h-8 px-3 text-[12.5px] gap-2', lg: 'h-10 px-4 text-[13.5px] gap-2' };
   return (
     <button
       type="button"
       {...rest}
       disabled={rest.disabled || loading}
       className={cx(
-        'inline-flex shrink-0 select-none items-center justify-center rounded-lg font-medium whitespace-nowrap transition-[background,border,color,opacity] duration-100 disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex shrink-0 select-none items-center justify-center rounded-lg font-medium whitespace-nowrap transition-[background-color,border-color,color,opacity,transform,box-shadow] duration-150 ease-out enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50',
         sizes[size],
         variants[variant],
         className,
@@ -98,7 +99,7 @@ export function IconButton({
       aria-label={label}
       {...rest}
       className={cx(
-        'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-white/[0.06] hover:text-fg disabled:opacity-40',
+        'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted transition-[background-color,color,transform] duration-150 hover:bg-white/[0.06] hover:text-fg enabled:active:scale-90 disabled:opacity-40',
         active && 'bg-white/[0.08] text-fg',
         className,
       )}
@@ -150,6 +151,7 @@ export function Segmented<T extends string>({
   size = 'md',
   className,
   full,
+  scroll,
 }: {
   options: SegOption<T>[];
   value: T;
@@ -157,9 +159,14 @@ export function Segmented<T extends string>({
   size?: 'sm' | 'md';
   className?: string;
   full?: boolean;
+  /** Scroll horizontally instead of clipping when the tabs do not fit (narrow windows). */
+  scroll?: boolean;
 }) {
   const { ref, box } = useSlidingIndicator('[aria-checked="true"]', `${value}|${options.length}|${size}`);
-  return (
+  useEffect(() => {
+    if (scroll) ref.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [scroll, value, ref]);
+  const group = (
     <div
       ref={ref}
       role="radiogroup"
@@ -197,6 +204,7 @@ export function Segmented<T extends string>({
       })}
     </div>
   );
+  return scroll ? <div className="no-scrollbar -mx-1 max-w-full overflow-x-auto px-1 pb-0.5">{group}</div> : group;
 }
 
 // ------------------------------------------------------------------ Switch

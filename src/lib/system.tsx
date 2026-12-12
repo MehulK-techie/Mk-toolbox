@@ -18,7 +18,7 @@ export function SystemProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     if (!isTauri) {
       setReport({
-        os: navigator.userAgent.includes('Windows') ? 'windows' : 'linux',
+        os: navigator.userAgent.includes('Windows') ? 'windows' : /Mac/.test(navigator.userAgent) ? 'macos' : 'linux',
         binaries: (['yt-dlp', 'ffmpeg', 'tesseract'] as const).map((name) => ({ name, found: false, path: null, version: null })),
         localsend: false,
       });
@@ -33,7 +33,10 @@ export function SystemProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refresh();
+    // Probing yt-dlp/ffmpeg/tesseract spawns processes: do it after the first
+    // paint so it never competes with startup.
+    const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 200));
+    idle(() => void refresh());
     // Re-detect when the window regains focus (e.g. after installing a tool).
     let last = Date.now();
     const onFocus = () => {
@@ -54,24 +57,32 @@ export function SystemProvider({ children }: { children: ReactNode }) {
 export interface InstallHint {
   fedora: string;
   windows: string;
+  macos: string;
   note?: string;
 }
 
+/** Which install command to show first for this OS. */
+export type InstallOs = 'fedora' | 'windows' | 'macos';
+export const installOs = (os: string | undefined): InstallOs => (os === 'windows' ? 'windows' : os === 'macos' ? 'macos' : 'fedora');
+
 export const INSTALL: Record<'yt-dlp' | 'ffmpeg' | 'tesseract' | 'localsend', InstallHint> = {
-  'yt-dlp': { fedora: 'sudo dnf install -y yt-dlp', windows: 'winget install yt-dlp.yt-dlp' },
+  'yt-dlp': { fedora: 'sudo dnf install -y yt-dlp', windows: 'winget install yt-dlp.yt-dlp', macos: 'brew install yt-dlp' },
   ffmpeg: {
     fedora:
       'sudo dnf install -y https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm && sudo dnf swap -y ffmpeg-free ffmpeg --allowerasing',
     windows: 'winget install Gyan.FFmpeg',
+    macos: 'brew install ffmpeg',
     note: 'Fedora: full ffmpeg (with libx264) comes from RPM Fusion; plain “sudo dnf install ffmpeg-free” works for trimming only.',
   },
   tesseract: {
     fedora: 'sudo dnf install -y tesseract tesseract-langpack-eng tesseract-langpack-hin',
     windows: 'winget install UB-Mannheim.TesseractOCR',
+    macos: 'brew install tesseract tesseract-lang',
     note: 'Optional: OCR also works without it using the bundled engine.',
   },
   localsend: {
     fedora: 'flatpak install -y flathub org.localsend.localsend_app',
     windows: 'winget install LocalSend.LocalSend',
+    macos: 'brew install --cask localsend',
   },
 };

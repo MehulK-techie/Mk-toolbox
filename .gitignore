@@ -7,3 +7,15 @@ src-tauri/target
 src-tauri/gen
 *.log
 src-tauri/binaries
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea
+.vscode/*
+!.vscode/extensions.json
+
+# Local env and build caches
+.env
+.env.*
+*.tsbuildinfo

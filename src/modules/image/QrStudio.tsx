@@ -8,6 +8,7 @@ import { useIntent, useNav } from '../../lib/nav';
 import { readClipboardImage } from '../../lib/clipboardImage';
 import { openExternal, revealPath, saveBytes } from '../../lib/tauri';
 import { errMsg } from '../../lib/format';
+import { shortcut } from '../../lib/platform';
 
 type Mode = 'link' | 'text' | 'wifi' | 'upi' | 'scan';
 type Ecc = 'L' | 'M' | 'Q' | 'H';
@@ -260,7 +261,7 @@ export default function QrStudio() {
 
         {mode === 'scan' && (
           <div className="flex flex-col gap-4">
-            <Dropzone accept="image/*" multiple={false} compact={!!scan} onFiles={(fs) => void decode(fs[0])} title={scan ? 'Scan another image' : 'Drop a screenshot or photo with a QR code'} subtitle="or press Ctrl+V. Decoding happens on this device" icon={<ScanLine className="size-4" />} />
+            <Dropzone accept="image/*" multiple={false} compact={!!scan} onFiles={(fs) => void decode(fs[0])} title={scan ? 'Scan another image' : 'Drop a screenshot or photo with a QR code'} subtitle={`or press ${shortcut('V')}. Decoding happens on this device`} icon={<ScanLine className="size-4" />} />
             <Button
               className="self-start"
               icon={<ClipboardPaste className="size-3.5" />}

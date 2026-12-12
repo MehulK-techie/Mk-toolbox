@@ -5,6 +5,7 @@ import { Button, cx, Empty, IconButton, useToast } from '../../components/ui';
 import { copyText, isTauri } from '../../lib/tauri';
 import { loadJson, saveJson } from '../../lib/store';
 import { errMsg } from '../../lib/format';
+import { shortcut } from '../../lib/platform';
 
 interface PinItem {
   id: string;
@@ -116,7 +117,7 @@ export default function PinsTool() {
           >
             Pin current clipboard
           </Button>
-          <span className="ml-auto text-[11px] text-subtle">Ctrl+Enter to pin · saved to pins.json</span>
+          <span className="ml-auto text-[11px] text-subtle">{shortcut('Enter')} to pin · saved to pins.json</span>
         </div>
       </div>
 
