@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { degrees, PDFDocument } from '@cantoo/pdf-lib';
-import { CheckSquare, Combine, Copy, FilePlus2, RotateCcw, RotateCw, ScanSearch, Square, Trash2, X } from 'lucide-react';
+import { CheckSquare, ChevronLeft, ChevronRight, Combine, Copy, FileOutput, FilePlus2, RotateCcw, RotateCw, ScanSearch, Square, Trash2, X } from 'lucide-react';
 import { Badge, Button, cx, Dropzone, Empty, StatRow, useToast } from '../../components/ui';
 import { errMsg, formatBytes, uid } from '../../lib/format';
 import { closePdf, isPasswordError, isPdf, loadPdfLib, openPdfJs, PDF_FILTER, readFile, renderPage, savePdf } from '../../lib/pdf';
@@ -9,6 +9,7 @@ import { revealPath, saveBytes } from '../../lib/tauri';
 import { PageThumb, ToolLayout } from './common';
 import { useInbox } from '../../lib/inbox';
 import { MOD } from '../../lib/platform';
+import { useIsMobile } from '../../lib/useMobile';
 
 interface SrcDoc {
   id: string;
@@ -24,7 +25,7 @@ interface PageItem {
   rotation: number;
 }
 
-const COLORS = ['#22d3ee', '#fb7185', '#4ade80', '#fbbf24', '#f472b6', '#fb923c', '#a78bfa', '#2dd4bf'];
+const COLORS = ['#818cf8', '#f5b544', '#4ade80', '#fbbf24', '#f472b6', '#fb923c', '#a78bfa', '#2dd4bf'];
 
 export default function MergeTool() {
   const toast = useToast();
@@ -37,6 +38,7 @@ export default function MergeTool() {
   const [loading, setLoading] = useState(false);
   const [outName, setOutName] = useState('merged.pdf');
   const lastClicked = useRef<number | null>(null);
+  const mobile = useIsMobile();
 
   useInbox('pdf:merge', (f) => void addFiles(f));
   const addFiles = async (files: File[]) => {
@@ -124,32 +126,45 @@ export default function MergeTool() {
 
   const onCardClick = (i: number, key: string, e: React.MouseEvent) => {
     setSelected((s) => {
-      const next = new Set(e.ctrlKey || e.metaKey || e.shiftKey ? s : []);
+      // Touch has no modifier keys: taps toggle so multi-select still works.
+      const additive = e.ctrlKey || e.metaKey || e.shiftKey || mobile;
+      const next = new Set(additive ? s : []);
       if (e.shiftKey && lastClicked.current != null) {
         const [a, b] = [lastClicked.current, i].sort((x, y) => x - y);
         for (let j = a; j <= b; j++) next.add(pages[j].key);
-      } else if (next.has(key) && (e.ctrlKey || e.metaKey)) next.delete(key);
+      } else if (next.has(key) && (e.ctrlKey || e.metaKey || mobile)) next.delete(key);
       else next.add(key);
       return next;
     });
     lastClicked.current = i;
   };
 
-  const exportPdf = async () => {
-    if (!pages.length) return;
+  const shift = (key: string, by: -1 | 1) =>
+    setPages((ps) => {
+      const i = ps.findIndex((p) => p.key === key);
+      const j = i + by;
+      if (i < 0 || j < 0 || j >= ps.length) return ps;
+      const next = ps.slice();
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+
+  const exportPdf = async (only?: Set<string>) => {
+    const pages_ = only ? pages.filter((p) => only.has(p.key)) : pages;
+    if (!pages_.length) return;
     setBusy(true);
     try {
       const out = await PDFDocument.create();
       const srcCache = new Map<string, PDFDocument>();
-      for (const d of docs) if (pages.some((p) => p.docId === d.id)) srcCache.set(d.id, await loadPdfLib(d.bytes));
+      for (const d of docs) if (pages_.some((p) => p.docId === d.id)) srcCache.set(d.id, await loadPdfLib(d.bytes));
       // Copy all needed pages per source in one go, then add in final order.
       const copied = new Map<string, Awaited<ReturnType<PDFDocument['copyPages']>>[number]>();
       for (const [id, src] of srcCache) {
-        const mine = pages.filter((p) => p.docId === id);
+        const mine = pages_.filter((p) => p.docId === id);
         const res = await out.copyPages(src, mine.map((p) => p.index));
         mine.forEach((p, i) => copied.set(p.key, res[i]));
       }
-      for (const p of pages) {
+      for (const p of pages_) {
         const page = copied.get(p.key)!;
         if (p.rotation) page.setRotation(degrees((page.getRotation().angle + p.rotation) % 360));
         out.addPage(page);
@@ -157,8 +172,9 @@ export default function MergeTool() {
       out.setProducer('MK Toolbox');
       out.setCreator('MK Toolbox');
       const bytes = await savePdf(out);
-      const path = await saveBytes(outName.endsWith('.pdf') ? outName : `${outName}.pdf`, bytes, PDF_FILTER);
-      if (path) toast.ok(`Saved ${pages.length} pages · ${formatBytes(bytes.length)}`, { label: 'Show', run: () => void revealPath(path) });
+      const base = outName.replace(/\.pdf$/i, '') || 'document';
+      const path = await saveBytes(only ? `${base}-extract.pdf` : `${base}.pdf`, bytes, PDF_FILTER);
+      if (path) toast.ok(`Saved ${pages_.length} page${pages_.length === 1 ? '' : 's'} · ${formatBytes(bytes.length)}`, { label: 'Show', run: () => void revealPath(path) });
     } catch (e) {
       toast.error(`Export failed: ${errMsg(e)}`);
     } finally {
@@ -183,7 +199,7 @@ export default function MergeTool() {
                   <span className="size-2 rounded-full" style={{ background: d.color }} />
                   <span className="max-w-[220px] truncate">{d.name}</span>
                   <span className="font-mono text-[11px] text-subtle">{d.doc.numPages}p</span>
-                  <button type="button" className="rounded p-0.5 text-subtle hover:bg-white/10 hover:text-fg" onClick={() => removeDoc(d.id)} title="Remove file">
+                  <button type="button" className="rounded p-0.5 text-subtle hover:bg-ink/10 hover:text-fg" onClick={() => removeDoc(d.id)} title="Remove file">
                     <X className="size-3" />
                   </button>
                 </span>
@@ -212,6 +228,9 @@ export default function MergeTool() {
                     <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} onClick={() => remove(sel)}>
                       Delete
                     </Button>
+                    <Button size="sm" variant="ghost" icon={<FileOutput className="size-3.5" />} loading={busy} onClick={() => void exportPdf(selected)} data-testid="pdf-extract">
+                      Extract
+                    </Button>
                   </>
                 ) : (
                   <Button size="sm" variant="ghost" icon={<ScanSearch className="size-3.5" />} loading={scanning} onClick={() => void findBlank()} title="Select pages with (almost) no ink">
@@ -232,8 +251,9 @@ export default function MergeTool() {
               </Empty>
             ) : (
               <div
-                className="grid gap-4"
-                style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(132px, 1fr))' }}
+                className="grid gap-3 md:gap-4"
+                data-testid="pdf-grid"
+                style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${mobile ? 100 : 132}px, 1fr))` }}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault();
@@ -264,25 +284,33 @@ export default function MergeTool() {
                         setDropAt(e.clientX < r.left + r.width / 2 ? i : i + 1);
                       }}
                       onClick={(e) => onCardClick(i, p.key, e)}
+                      data-testid="pdf-page"
+                      data-selected={isSel || undefined}
                       className={cx('group relative flex flex-col gap-1.5', dragKey === p.key && 'opacity-40')}
                     >
                       {dropAt === i && dragKey && <span className="absolute top-0 -left-2.5 h-full w-[3px] rounded-full bg-accent" />}
                       {dropAt === i + 1 && dragKey && i === pages.length - 1 && <span className="absolute top-0 -right-2.5 h-full w-[3px] rounded-full bg-accent" />}
                       <div
                         className={cx(
-                          'relative aspect-[3/4] overflow-hidden rounded-lg border bg-white/[0.03] p-1.5 transition-all',
+                          'relative aspect-[3/4] overflow-hidden rounded-lg border bg-ink/[0.03] p-1.5 transition-all',
                           isSel ? 'border-accent ring-2 ring-accent/30' : 'border-line group-hover:border-line-strong',
                         )}
                       >
                         <PageThumb doc={d.doc} page={p.index + 1} rotation={p.rotation} className="h-full w-full" />
-                        <div className="absolute top-1.5 right-1.5 flex gap-0.5 rounded-md bg-black/70 p-0.5 opacity-0 backdrop-blur transition-opacity group-hover:opacity-100">
-                          <MiniBtn label="Rotate left" onClick={() => rotate([p.key], -90)}>
+                        <div className="absolute top-1.5 right-1.5 flex max-w-[calc(100%-12px)] gap-0.5 rounded-md bg-black/70 p-0.5 backdrop-blur transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
+                          <MiniBtn label="Move earlier" onClick={() => shift(p.key, -1)}>
+                            <ChevronLeft className="size-3" />
+                          </MiniBtn>
+                          <MiniBtn label="Move later" onClick={() => shift(p.key, 1)}>
+                            <ChevronRight className="size-3" />
+                          </MiniBtn>
+                          <MiniBtn label="Rotate left" className="hidden md:block" onClick={() => rotate([p.key], -90)}>
                             <RotateCcw className="size-3" />
                           </MiniBtn>
                           <MiniBtn label="Rotate right" onClick={() => rotate([p.key], 90)}>
                             <RotateCw className="size-3" />
                           </MiniBtn>
-                          <MiniBtn label="Duplicate page" onClick={() => duplicate([p.key])}>
+                          <MiniBtn label="Duplicate page" className="hidden md:block" onClick={() => duplicate([p.key])}>
                             <Copy className="size-3" />
                           </MiniBtn>
                           <MiniBtn label="Delete page" onClick={() => remove([p.key])}>
@@ -298,6 +326,34 @@ export default function MergeTool() {
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {pages.length > 0 && (
+              <div className="pointer-events-none sticky bottom-3 z-20 mt-2 flex justify-center">
+                <div
+                  data-testid="pdf-actionbar"
+                  className="pointer-events-auto flex max-w-full animate-spring-in items-center gap-2 rounded-2xl border border-line bg-panel-2/95 py-1.5 pr-1.5 pl-3.5 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.6)] backdrop-blur"
+                >
+                  <span className="truncate text-[12px] text-muted">
+                    <span className="font-mono text-fg">{pages.length}</span> pages
+                    {sel.length > 0 && (
+                      <>
+                        {' · '}
+                        <span className="font-mono text-accent">{sel.length}</span> selected
+                      </>
+                    )}
+                  </span>
+                  {sel.length > 0 && (
+                    <Button size="sm" variant="subtle" icon={<FileOutput className="size-3.5" />} loading={busy} onClick={() => void exportPdf(selected)}>
+                      <span className="hidden sm:inline">Extract selected</span>
+                      <span className="sm:hidden">Extract</span>
+                    </Button>
+                  )}
+                  <Button size="sm" variant="primary" icon={<Combine className="size-3.5" />} loading={busy} onClick={() => void exportPdf()} data-testid="pdf-export">
+                    Export
+                  </Button>
+                </div>
               </div>
             )}
           </div>
@@ -316,7 +372,7 @@ export default function MergeTool() {
             <input className="input" value={outName} onChange={(e) => setOutName(e.target.value)} />
           </div>
           <Button variant="primary" size="lg" icon={<Combine className="size-4" />} disabled={!pages.length} loading={busy} onClick={() => void exportPdf()}>
-            Export merged PDF
+            {docs.length > 1 ? 'Export merged PDF' : 'Export PDF'}
           </Button>
           {docs.length > 0 && (
             <Button variant="ghost" onClick={clearAll}>
@@ -325,7 +381,7 @@ export default function MergeTool() {
           )}
           <div className="flex flex-col gap-1.5 text-[11.5px] leading-relaxed text-subtle">
             <span className="label mb-0.5">Tips</span>
-            <span>Drag pages to reorder, even between files. Click to select, {MOD}/Shift-click for multiple, then rotate, duplicate or delete them together. Dragging a selected page moves the whole selection.</span>
+            <span>Drag pages to reorder (or use the arrows on touch), even between files. Click to select, {MOD}/Shift-click for multiple, then rotate, duplicate or delete them together. Dragging a selected page moves the whole selection.</span>
             <span>“Find blank pages” selects scanner blanks and separator sheets so you can delete them in one click.</span>
           </div>
         </>
@@ -334,7 +390,7 @@ export default function MergeTool() {
   );
 }
 
-function MiniBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+function MiniBtn({ label, onClick, children, className }: { label: string; onClick: () => void; children: React.ReactNode; className?: string }) {
   return (
     <button
       type="button"
@@ -343,7 +399,8 @@ function MiniBtn({ label, onClick, children }: { label: string; onClick: () => v
         e.stopPropagation();
         onClick();
       }}
-      className="rounded p-1 text-white/80 hover:bg-white/15 hover:text-white"
+      aria-label={label}
+      className={cx('touch-exempt rounded p-1.5 text-white/80 md:p-1 hover:bg-white/15 hover:text-white', className)}
     >
       {children}
     </button>

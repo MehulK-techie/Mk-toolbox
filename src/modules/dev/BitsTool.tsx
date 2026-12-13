@@ -199,7 +199,7 @@ function BitGrid({ u, w, onToggle }: { u: bigint; w: number; onToggle: (bit: num
                   onClick={() => onToggle(idx)}
                   className={cx(
                     'flex h-9 w-6 flex-col items-center justify-center rounded font-mono transition-[background-color,transform] duration-150 active:scale-90',
-                    b === '1' ? 'bg-accent/20 text-accent' : 'text-subtle hover:bg-white/[0.05]',
+                    b === '1' ? 'bg-accent/20 text-accent' : 'text-subtle hover:bg-ink/[0.05]',
                     idx === w - 1 && 'ring-1 ring-coral/40',
                   )}
                 >
@@ -284,7 +284,7 @@ function OpsView({ w }: { w: number }) {
 
   // Which bits fell off / were filled in by a shift (for the visualizer).
   const marks = (row: 'A' | 'R') => {
-    const out = new Array<'drop' | 'fill' | null>(w).fill(null);
+    const out = Array.from<'drop' | 'fill' | null>({ length: w }).fill(null);
     if (!shift || op === 'rol' || op === 'ror') return out;
     for (let i = 0; i < Math.min(n, w); i++) {
       if (op === 'shl') {
@@ -383,7 +383,7 @@ function BitRow({ label, u, w, marks, strong }: { label: string; u: bigint; w: n
             className={cx(
               'flex h-6 w-[18px] items-center justify-center rounded-[4px] transition-colors duration-200',
               i > 0 && i % 8 === 0 && 'ml-2',
-              marks?.[i] === 'drop' ? 'bg-err/25 text-err' : marks?.[i] === 'fill' ? 'bg-ok/25 text-ok' : b === '1' ? (strong ? 'bg-accent/25 text-accent' : 'bg-white/[0.08] text-fg') : 'text-subtle',
+              marks?.[i] === 'drop' ? 'bg-err/25 text-err' : marks?.[i] === 'fill' ? 'bg-ok/25 text-ok' : b === '1' ? (strong ? 'bg-accent/25 text-accent' : 'bg-ink/[0.08] text-fg') : 'text-subtle',
             )}
           >
             {b}
@@ -447,7 +447,7 @@ function AsciiView() {
             </thead>
             <tbody className="selectable">
               {rows.map((c) => (
-                <tr key={c} className="border-t border-line hover:bg-white/[0.03]">
+                <tr key={c} className="border-t border-line hover:bg-ink/[0.03]">
                   <td className="px-3 py-1 text-fg">{c}</td>
                   <td className="px-3 py-1 text-muted">{c.toString(16).toUpperCase().padStart(2, '0')}</td>
                   <td className="px-3 py-1 text-muted">{c.toString(8).padStart(3, '0')}</td>

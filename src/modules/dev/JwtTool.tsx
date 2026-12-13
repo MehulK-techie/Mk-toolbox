@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useIntent } from '../../lib/nav';
 import { CheckCircle2, Clock, RefreshCw, ShieldAlert, XCircle } from 'lucide-react';
 import { Badge, Button, CopyButton, Field, Panel, Segmented, Slider } from '../../components/ui';
 
@@ -36,7 +37,11 @@ function uuidv7(): string {
 }
 
 export default function JwtTool() {
+  const intent = useIntent('dev', 'jwt');
   const [token, setToken] = useState(SAMPLE);
+  useEffect(() => {
+    if (intent?.data.token) setToken(intent.data.token);
+  }, [intent?.seq]);
   const [secret, setSecret] = useState('');
   const [verify, setVerify] = useState<'idle' | 'valid' | 'invalid' | 'unsupported'>('idle');
 

@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>The offline toolbox for students and developers.</b><br>
-  PDFs, OCR, media, images, QR codes, math notes and dev tools in one fast desktop and Android app.<br>
+  PDFs, OCR, images, QR codes, media, clipboard history and dev tools in one fast desktop and Android app.<br>
   Opens instantly. Works without internet. <b>Your files never leave your device.</b>
 </p>
 
@@ -52,37 +52,38 @@ On **Windows and Linux** the installers already include **yt-dlp** and **FFmpeg*
 
 ## What's inside
 
-Drop any file on **Home** (or paste with `Ctrl+V` / `⌘V`) and MK Toolbox suggests the right tool.
+Drop any file on **Home** (or paste with `Ctrl+V` / `⌘V`) and MK Toolbox suggests the right tool. Copy a link, JSON, a JWT, Base64, a colour or a screenshot and a **smart clipboard banner** offers one-click handoffs: *link → Generate QR / Download*, *image → OCR / Compress / Use as QR logo*, *JSON / JWT / Base64 / colour → Dev Knife*.
 
 | Module | Shortcut | What you get |
 | --- | --- | --- |
-| **PDF Studio** | `Ctrl+1` | **Convert** (the default tab): *Images → PDF* with a visual thumbnail grid, drag-to-reorder, per-image and batch rotation, A4 / Letter / Fit-image pages, margins and page numbers · *PDF → Images* (PNG / JPG / WebP up to 600 DPI, all or selected pages) · *PDF → Text / Markdown* with automatic OCR for scanned pages · metadata cleaner. **Organize & Merge** with real page thumbnails: drag pages across files, rotate, duplicate, find and delete blank pages. **Split**, **Compress** (incl. grayscale), **Protect & Unlock** (AES-256). **Watermark, Sign & Redact**: watermarks, *Page 1 of N* numbers with header/footer, drawn or uploaded signatures, and true blackout redaction. **MD/HTML → PDF** with real text and working links. |
-| **OCR & Smart Reader** | `Ctrl+4` | Offline English + Hindi (Devanagari) text from screenshots, photos and multi-page scanned PDFs. Page-range selection with per-page progress and `## Page N` headings. **Smart Cleanup**: merge broken line wraps, preserve code indentation, auto-trim whitespace. One click to **Copy**, **Send to Scratchpad**, save a **Searchable PDF** (invisible text layer) or a **Clean PDF**. |
-| **Media Downloader** | `Ctrl+2` | Local `yt-dlp`: best MP4 up to 4K, 720p, MP3 320, Opus, subtitles (`.srt` + clean transcript), playlists, live progress. *(Desktop only.)* |
-| **Image, Video & QR** | `Ctrl+3` | Batch WebP / AVIF converter with resize and EXIF/GPS stripping · `ffmpeg` trimmer (lossless stream copy or frame-accurate) and video compressor · **QR Studio**: links, Wi-Fi, UPI payments → SVG/PNG, plus scanning from images or the clipboard. |
-| **Scratchpad & Pins** | `Ctrl+5` | Autosaved Markdown scratchpad with live **KaTeX** math preview (`$…$`, `$$…$$`), templates (Lab Notes, Cheat Sheet, Todo) and one-click **Export to PDF** · **Math Studio**: LaTeX editor with a symbol palette (Greek, integrals, sums, matrices…) exporting transparent high-DPI **PNG** or vector **SVG** · persistent **Clipboard Pins**. |
-| **Whiteboard** | `Ctrl+6` | Offline Excalidraw sketchpad, autosaved, export PNG/SVG. |
-| **API Lab** | `Ctrl+7` | CORS-free HTTP client: params, headers, Bearer/Basic auth, JSON body, highlighted responses, timing and history. |
-| **Dev Knife** | `Ctrl+8` | JSON format/diff, JSON ⇄ YAML ⇄ CSV, JWT decoder, regex tester + Base64/URL, text diff, **Bits & Bases** (binary/octal/decimal/hex, two's complement, bitwise ops and shift visualizer, ASCII/Unicode table, Unix timestamps), password/UUID/hash generators, Code Cards. |
-| **LocalSend launcher** | sidebar | Opens your installed [LocalSend](https://localsend.org) for quick device-to-device transfers. |
+| **PDF Studio** | `Ctrl+1` | **Organize & Merge**: real page thumbnails, drag to reorder across files (arrows on touch), multi-select, rotate, duplicate, delete, find blank pages, **extract selected pages**, floating action bar with selection count. **Convert**: *Images → PDF* (A4 / Letter / Fit, margins, page numbers), *PDF → Images* up to 600 DPI, *PDF → Text / Markdown* with automatic OCR, metadata stripper. **Split** by ranges or every N pages. **Compress** with Low / Medium / High presets and a before → after size. **Protect & Unlock** (AES-256). **Watermark, Sign & Redact**: text or image watermarks, *Page 1 of N* numbers, drawn or uploaded signatures, true blackout redaction. **MD/HTML → PDF** with working links. |
+| **QR Studio** | `Ctrl+2` | URL, Wi-Fi, vCard, UPI and text payloads · dot styles (Square, Rounded, Dots, Classy, Extra Rounded) and eye styles (Square, Rounded, Dot) · solid, linear or radial gradients · presets (Minimal Obsidian, Midnight Neon, Paper Ink, Sunset Gradient, Ocean Glass) · **centre logo** from a file or the clipboard with a safe-zone cutout, size and corner radius (error correction forced to H) · frames and labels · live **contrast check** and an on-device **scan verification** · Copy PNG, PNG 1024 / 2048, SVG. A **Scan** tab reads QR codes from images, the clipboard or the camera. |
+| **Image Studio** | `Ctrl+3` | **Compress to size**: hit an exact KB limit (20 / 50 / 100 / 200 / 500 presets or any value) for exam and job portals, with a live before / after and % saved. **Convert & Resize**: batch PNG / JPG / WebP / AVIF / **ICO**, resize, EXIF / GPS removal. **Crop**: free, 1:1, 4:3, 16:9, passport photo, 2×2 in and signature presets. |
+| **OCR & Scan** | `Ctrl+4` | Offline English + Hindi (Devanagari) text from screenshots, photos (camera capture on phones) and multi-page scanned PDFs. **Drag to crop** a region, **contrast / black & white** enhancement, Smart Cleanup, **Copy Text**, **Copy Markdown**, `.txt` / `.md` export, **Searchable PDF** and **Clean PDF**. |
+| **Media Studio** | `Ctrl+5` | Local `yt-dlp`: link card with thumbnail and duration, Best MP4, 1080p, 720p, MP3 320k, Opus, **GIF**, subtitles, playlists, optional **clip range**, progress queue and *Show in folder* · `ffmpeg` trimmer, compressor, **GIF** and **MP3** export. *(Desktop only.)* |
+| **Dev Knife** | `Ctrl+6` | **Auto** workbench that recognises what you paste (JSON, JWT, Base64, URLs, timestamps, cron, colours) · JSON format / diff, JSON ⇄ YAML ⇄ CSV, JWT decoder, text diff, regex tester + Base64 / URL / hash encoders, UUID / password generators, **cron** explainer with next runs, **colour** converter with contrast, Bits & Bases, Code Cards. |
+| **Clipboard** | `Ctrl+7` | Local-only clipboard history: search, filters, pins, re-copy, clear and **Pause tracking**. Quick drawer with `Ctrl+Shift+V`. Nothing leaves your device, and you can stop keeping history between sessions in Settings. |
+| **Whiteboard** | `Ctrl+8` | Offline Excalidraw sketchpad that follows the app theme, autosaved, export PNG / SVG. |
+| **API Lab** | `Ctrl+9` | CORS-free HTTP client: params, headers, Bearer / Basic auth, JSON body, highlighted responses, timing and history. |
+| **Settings** | `Ctrl+,` | Light / Dark / System theme, **Check for updates**, clipboard privacy, bundled tools and LocalSend launcher, shortcuts. |
 
-More shortcuts: `Ctrl+K` search every tool · `Ctrl+B` collapse the sidebar · `Ctrl+0` Home. **On macOS every shortcut uses `⌘` instead of `Ctrl`**, and the app's hints show `⌘` automatically.
+More shortcuts: `Ctrl+K` command palette (every tool, sub-action and recent clipboard item) · `Ctrl+B` collapse the sidebar · `Ctrl+0` Home. **On macOS every shortcut uses `⌘` instead of `Ctrl`**, and the app's hints show `⌘` automatically.
 
-**Built for urgent moments** (exams, labs, viva): the app shell starts in well under a second, and heavy engines (pdf.js, Tesseract OCR, Excalidraw, KaTeX/MathJax, syntax highlighting) only load when you open the tool that needs them.
+**Built for urgent moments** (exams, labs, viva): the app shell starts in well under a second, and heavy engines (pdf.js, Tesseract OCR, Excalidraw, syntax highlighting) only load when you open the tool that needs them. Every output has a **Copy** button.
 
 ### Android
 
-Everything runs on the phone except the **Media Downloader** and the **video trimmer**, which need yt-dlp/FFmpeg and are desktop-only. The app tells you when that's the case.
+The phone layout uses a top bar and a bottom navigation bar (Home, PDF, QR, Images, More), single-column cards, Input | Output tabs and large touch targets. Everything runs on the phone except **Media Studio**, which needs yt-dlp/FFmpeg and is hidden on Android.
 
 ### Where your stuff is saved
 
 - Downloads and exports: `Downloads/MK-Toolbox` (you can choose another folder).
-- Notes, pins, whiteboard and API history: the `.mk-toolbox` folder in your home directory. On Android they live in the app's private storage.
+- Whiteboard and API history: the `.mk-toolbox` folder in your home directory. On Android they live in the app's private storage.
 
 ## Privacy & offline guarantee
 
 - **No account, no telemetry, no analytics, no cloud.**
-- PDFs, images, OCR, math rendering and every conversion run **on your device**. Files are never uploaded anywhere.
+- PDFs, images, OCR, clipboard history and every conversion run **on your device**. Files are never uploaded anywhere.
 - The OCR engine and language data, PDF engine and fonts ship inside the app, so everything works with Wi-Fi off.
 - The app only touches the network when you explicitly ask it to: downloading media from a link, or sending a request from API Lab.
 
@@ -150,8 +151,8 @@ Every release publishes `latest.json`. To make updates install in-app, sign them
 
 ```
 src/                     React + TypeScript UI
-  modules/<tool>/        one folder per module (pdf, ocr, scratch, dev, …)
-  lib/                   PDF, OCR, Markdown→PDF, math, routing, helpers
+  modules/<tool>/        one folder per module (pdf, qr, image, ocr, media, dev, clipboard, …)
+  lib/                   PDF, OCR, QR rendering, clipboard, theme, routing, helpers
 src-tauri/               Rust backend (Tauri v2)
   src/commands/          yt-dlp, ffmpeg, OCR, HTTP client, file store…
   src/commands/mobile/   Android stand-ins for desktop-only commands
@@ -170,4 +171,4 @@ Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBU
 
 ## License
 
-MK Toolbox is released under the [MIT License](LICENSE). It bundles yt-dlp (Unlicense), FFmpeg (GPL v3 build, Windows/Linux), PDF.js, Tesseract.js, pdf-lib, Excalidraw, KaTeX, MathJax and other open-source projects; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which also covers acceptable use. Only download content you have the right to save.
+MK Toolbox is released under the [MIT License](LICENSE). It bundles yt-dlp (Unlicense), FFmpeg (GPL v3 build, Windows/Linux), PDF.js, Tesseract.js, pdf-lib, Excalidraw and other open-source projects; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which also covers acceptable use. Only download content you have the right to save.

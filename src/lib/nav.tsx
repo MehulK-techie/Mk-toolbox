@@ -1,19 +1,22 @@
 import { createContext, useContext } from 'react';
 import {
   Braces,
-  Download,
+  ClipboardList,
+  Clapperboard,
   FileStack,
   House,
   Image as ImageIcon,
-  NotebookPen,
   PenTool,
+  QrCode,
   ScanText,
   Send,
+  Settings,
   type LucideIcon,
 } from 'lucide-react';
+import { isAndroid } from './platform';
 
-export type ModuleId = 'home' | 'pdf' | 'media' | 'image' | 'ocr' | 'scratch' | 'whiteboard' | 'api' | 'dev';
-export type ModuleGroup = 'home' | 'core' | 'devdesign';
+export type ModuleId = 'home' | 'pdf' | 'qr' | 'image' | 'ocr' | 'media' | 'dev' | 'clipboard' | 'whiteboard' | 'api' | 'settings';
+export type ModuleGroup = 'home' | 'core' | 'dev' | 'system';
 
 export interface ModuleDef {
   id: ModuleId;
@@ -21,121 +24,127 @@ export interface ModuleDef {
   short: string;
   blurb: string;
   icon: LucideIcon;
-  key: string; // Ctrl+<key>
+  /** Ctrl/⌘ + key */
+  key: string;
   group: ModuleGroup;
   tools: { id: string; label: string }[];
+  /** Needs desktop binaries (yt-dlp, ffmpeg): hidden on Android. */
+  desktopOnly?: boolean;
 }
 
-export const MODULES: ModuleDef[] = [
-  { id: 'home', label: 'Home', short: 'Home', blurb: 'Drop anything to start', icon: House, key: '0', group: 'home', tools: [{ id: 'hub', label: 'Home' }] },
+const ALL_MODULES: ModuleDef[] = [
+  { id: 'home', label: 'Home', short: 'Home', blurb: 'Drop, paste or search anything', icon: House, key: '0', group: 'home', tools: [{ id: 'hub', label: 'Home' }] },
   {
     id: 'pdf',
     label: 'PDF Studio',
     short: 'PDF',
-    blurb: 'Convert, organize, split, compress, protect, sign',
+    blurb: 'Pages, merge, split, compress, sign, convert',
     icon: FileStack,
     key: '1',
     group: 'core',
     tools: [
+      { id: 'merge', label: 'Pages & Merge' },
       { id: 'convert', label: 'Convert' },
-      { id: 'merge', label: 'Organize & Merge' },
       { id: 'split', label: 'Split' },
       { id: 'compress', label: 'Compress' },
-      { id: 'protect', label: 'Protect & Unlock' },
-      { id: 'sign', label: 'Watermark, Sign & Redact' },
+      { id: 'sign', label: 'Stamp & Sign' },
+      { id: 'protect', label: 'Protect' },
       { id: 'markdown', label: 'MD/HTML → PDF' },
     ],
   },
   {
-    id: 'media',
-    label: 'Media Downloader',
-    short: 'Media',
-    blurb: 'Video, MP3, Opus and subtitles from a link',
-    icon: Download,
+    id: 'qr',
+    label: 'QR Studio',
+    short: 'QR',
+    blurb: 'Styled QR codes with logos, frames and gradients',
+    icon: QrCode,
     key: '2',
     group: 'core',
-    tools: [{ id: 'download', label: 'Downloader' }],
+    tools: [
+      { id: 'make', label: 'Design' },
+      { id: 'scan', label: 'Scan' },
+    ],
   },
   {
     id: 'image',
-    label: 'Image, Video & QR',
-    short: 'Image',
-    blurb: 'WebP/AVIF, trim & compress video, QR codes',
+    label: 'Image Studio',
+    short: 'Images',
+    blurb: 'Compress to KB, convert, crop, strip EXIF',
     icon: ImageIcon,
     key: '3',
     group: 'core',
     tools: [
-      { id: 'optimize', label: 'Batch Image Optimizer' },
-      { id: 'trim', label: 'Video / Audio Trimmer' },
-      { id: 'qr', label: 'QR Code Studio' },
+      { id: 'compress', label: 'Compress to Size' },
+      { id: 'optimize', label: 'Convert & Resize' },
+      { id: 'crop', label: 'Crop & Passport' },
     ],
   },
   {
     id: 'ocr',
-    label: 'OCR & Smart Reader',
+    label: 'OCR & Scan',
     short: 'OCR',
-    blurb: 'Text from screenshots and scanned PDFs',
+    blurb: 'Text from screenshots, photos and scanned PDFs',
     icon: ScanText,
     key: '4',
     group: 'core',
     tools: [{ id: 'ocr', label: 'Text Extractor' }],
   },
   {
-    id: 'scratch',
-    label: 'Scratchpad & Pins',
-    short: 'Notes',
-    blurb: 'Markdown + math notes, LaTeX studio, clipboard pins',
-    icon: NotebookPen,
+    id: 'media',
+    label: 'Media Studio',
+    short: 'Media',
+    blurb: 'Download, trim, convert to MP3 or GIF',
+    icon: Clapperboard,
     key: '5',
     group: 'core',
+    desktopOnly: true,
     tools: [
-      { id: 'notes', label: 'Scratchpad' },
-      { id: 'math', label: 'Math Studio' },
-      { id: 'pins', label: 'Clipboard Pins' },
+      { id: 'download', label: 'Download' },
+      { id: 'trim', label: 'Trim & Convert' },
     ],
-  },
-  {
-    id: 'whiteboard',
-    label: 'Whiteboard',
-    short: 'Board',
-    blurb: 'Sketch diagrams, autosaved locally',
-    icon: PenTool,
-    key: '6',
-    group: 'devdesign',
-    tools: [{ id: 'canvas', label: 'Whiteboard' }],
-  },
-  {
-    id: 'api',
-    label: 'API Lab',
-    short: 'API',
-    blurb: 'CORS-free HTTP client with history',
-    icon: Send,
-    key: '7',
-    group: 'devdesign',
-    tools: [{ id: 'lab', label: 'API Lab' }],
   },
   {
     id: 'dev',
     label: 'Dev Knife',
     short: 'Dev',
-    blurb: 'JSON/YAML/CSV, JWT, regex, diff, bits & bases, generators',
+    blurb: 'JSON, JWT, diff, regex, encoders, cron, generators',
     icon: Braces,
-    key: '8',
-    group: 'devdesign',
+    key: '6',
+    group: 'dev',
     tools: [
-      { id: 'json', label: 'JSON Formatter & Diff' },
-      { id: 'convert', label: 'JSON / YAML / CSV' },
-      { id: 'jwt', label: 'JWT & Tokens' },
-      { id: 'regex', label: 'Regex & Encoding' },
-      { id: 'diff', label: 'Text Diff' },
-      { id: 'bits', label: 'Bits & Bases' },
-      { id: 'gen', label: 'Hash, UUID & Passwords' },
+      { id: 'auto', label: 'Auto-detect' },
+      { id: 'json', label: 'JSON' },
+      { id: 'convert', label: 'JSON/YAML/CSV' },
+      { id: 'jwt', label: 'JWT' },
+      { id: 'diff', label: 'Diff' },
+      { id: 'regex', label: 'Regex & Encode' },
+      { id: 'gen', label: 'Hash & Generate' },
+      { id: 'bits', label: 'Time & Bases' },
+      { id: 'cron', label: 'Cron' },
+      { id: 'color', label: 'Color' },
       { id: 'card', label: 'Code Card' },
     ],
   },
+  {
+    id: 'clipboard',
+    label: 'Clipboard',
+    short: 'Clipboard',
+    blurb: 'Local clipboard history with pins and smart actions',
+    icon: ClipboardList,
+    key: '7',
+    group: 'dev',
+    tools: [{ id: 'history', label: 'History' }],
+  },
+  { id: 'whiteboard', label: 'Whiteboard', short: 'Board', blurb: 'Sketch diagrams, autosaved locally', icon: PenTool, key: '8', group: 'dev', tools: [{ id: 'canvas', label: 'Whiteboard' }] },
+  { id: 'api', label: 'API Lab', short: 'API', blurb: 'CORS-free HTTP client with history', icon: Send, key: '9', group: 'dev', tools: [{ id: 'lab', label: 'API Lab' }] },
+  { id: 'settings', label: 'Settings', short: 'Settings', blurb: 'Theme, updates, clipboard privacy', icon: Settings, key: ',', group: 'system', tools: [{ id: 'general', label: 'Settings' }] },
 ];
 
-export const moduleById = (id: ModuleId) => MODULES.find((m) => m.id === id)!;
+/** Modules available on this platform (Media Studio needs desktop binaries). */
+export const MODULES: ModuleDef[] = ALL_MODULES.filter((m) => !(isAndroid && m.desktopOnly));
+
+export const moduleById = (id: ModuleId) => MODULES.find((m) => m.id === id) ?? MODULES[0];
+export const hasModule = (id: string): id is ModuleId => MODULES.some((m) => m.id === id);
 
 /** Optional extra instruction carried by a navigation (e.g. preset = mp3). */
 export interface Intent {
@@ -160,73 +169,87 @@ const t = (module: ModuleId, tool: string, label: string, keywords = '', intent?
   intent,
 });
 
-export const COMMANDS: PaletteCommand[] = [
+const ALL_COMMANDS: PaletteCommand[] = [
   t('home', 'hub', 'Home', 'start dashboard drop hub'),
-  t('pdf', 'merge', 'Merge PDF', 'combine join reorder pages delete rotate'),
-  t('pdf', 'merge', 'Organize PDF pages', 'reorder rotate duplicate delete blank pages thumbnails'),
-  t('pdf', 'split', 'Split PDF', 'extract pages ranges separate'),
-  t('pdf', 'split', 'Extract PDF pages', 'range 1-3'),
-  t('pdf', 'compress', 'Compress PDF', 'reduce size shrink optimize'),
+  t('pdf', 'merge', 'Merge PDFs', 'combine join'),
+  t('pdf', 'merge', 'Organize PDF pages', 'reorder rotate duplicate delete thumbnails grid extract'),
+  t('pdf', 'merge', 'Extract selected pages', 'pull out pages new pdf'),
+  t('pdf', 'split', 'Split PDF', 'page ranges separate'),
+  t('pdf', 'split', 'Split PDF every N pages', 'chunks', { mode: 'chunks' }),
+  t('pdf', 'compress', 'Compress PDF', 'reduce size shrink optimize low medium high'),
   t('pdf', 'compress', 'Grayscale PDF', 'black white mono', { grayscale: '1' }),
-  t('pdf', 'protect', 'Protect PDF with password', 'encrypt lock secure', { mode: 'protect' }),
+  t('pdf', 'convert', 'Images to PDF', 'png jpg webp a4 letter margins', { mode: 'img2pdf' }),
+  t('pdf', 'convert', 'PDF to images', 'png jpg webp export render dpi', { mode: 'pdf2img' }),
+  t('pdf', 'convert', 'PDF to text / Markdown', 'extract copy text md', { mode: 'text' }),
+  t('pdf', 'convert', 'Strip PDF metadata', 'privacy author title clean', { mode: 'meta' }),
+  t('pdf', 'sign', 'Add page numbers', 'page 1 of n header footer', { mode: 'numbers' }),
+  t('pdf', 'sign', 'Watermark PDF', 'stamp text image logo diagonal', { mode: 'watermark' }),
+  t('pdf', 'sign', 'Sign PDF', 'e-sign signature draw upload place', { mode: 'sign' }),
+  t('pdf', 'sign', 'Redact PDF', 'blackout hide sensitive', { mode: 'redact' }),
+  t('pdf', 'protect', 'Protect PDF with password', 'encrypt lock', { mode: 'protect' }),
   t('pdf', 'protect', 'Unlock PDF', 'decrypt remove password', { mode: 'unlock' }),
-  t('pdf', 'sign', 'Watermark PDF', 'stamp text diagonal', { mode: 'watermark' }),
-  t('pdf', 'sign', 'Sign PDF', 'e-sign signature draw', { mode: 'sign' }),
-  t('pdf', 'sign', 'Add page numbers', 'page 1 of n header footer lab file report', { mode: 'numbers' }),
-  t('pdf', 'sign', 'Redact PDF', 'blackout hide sensitive black box censor', { mode: 'redact' }),
-  t('pdf', 'convert', 'Images to PDF', 'png jpg webp convert', { mode: 'img2pdf' }),
-  t('pdf', 'convert', 'PDF to PNG / JPG / WebP', 'export images render dpi', { mode: 'pdf2img' }),
-  t('pdf', 'convert', 'PDF to text / Markdown', 'extract copy text md ocr', { mode: 'text' }),
-  t('pdf', 'convert', 'PDF metadata cleaner', 'privacy author title strip', { mode: 'meta' }),
-  t('pdf', 'markdown', 'Markdown to PDF', 'md document export print'),
-  t('pdf', 'markdown', 'HTML to PDF', 'web page document export', { format: 'html' }),
-  t('media', 'download', 'YouTube Downloader', 'video mp4 yt-dlp 4k'),
-  t('media', 'download', 'YouTube to MP3', 'audio music 320', { preset: 'mp3' }),
-  t('media', 'download', 'YouTube to Opus', 'audio', { preset: 'opus' }),
-  t('media', 'download', 'Download 720p video', 'small mp4', { preset: '720' }),
-  t('media', 'download', 'Download subtitles / transcript', 'srt txt captions', { preset: 'subs' }),
-  t('media', 'download', 'Download playlist', 'yt-dlp batch', { playlist: '1' }),
-  t('image', 'optimize', 'WebP Compressor', 'image convert optimize', { format: 'webp' }),
-  t('image', 'optimize', 'AVIF Converter', 'image compress', { format: 'avif' }),
-  t('image', 'optimize', 'Resize images', 'batch width percent'),
-  t('image', 'optimize', 'Strip EXIF metadata', 'gps privacy image'),
-  t('image', 'trim', 'Trim video', 'cut clip ffmpeg', { mode: 'trim' }),
-  t('image', 'trim', 'Trim audio', 'cut mp3 ffmpeg', { mode: 'trim' }),
-  t('image', 'trim', 'Compress video', 'screen recording h264 crf ffmpeg', { mode: 'compress' }),
-  t('image', 'qr', 'QR code generator', 'link url barcode', { mode: 'link' }),
-  t('image', 'qr', 'Wi-Fi QR code', 'wireless password share', { mode: 'wifi' }),
-  t('image', 'qr', 'UPI payment QR', 'india pay vpa', { mode: 'upi' }),
-  t('image', 'qr', 'Scan QR code', 'read decode clipboard image', { mode: 'scan' }),
-  t('ocr', 'ocr', 'OCR image to text', 'screenshot tesseract hindi devanagari'),
-  t('ocr', 'ocr', 'OCR scanned PDF', 'pdf scan text recognize'),
-  t('scratch', 'notes', 'Scratchpad', 'notes markdown katex math templates lab cheat sheet todo'),
-  t('scratch', 'math', 'Math Studio', 'latex katex equation formula png svg integral matrix'),
-  t('scratch', 'pins', 'Clipboard Pins', 'snippets saved copy paste'),
-  t('whiteboard', 'canvas', 'Whiteboard', 'excalidraw draw sketch diagram'),
-  t('api', 'lab', 'API Lab', 'http rest request curl postman get post'),
-  t('dev', 'json', 'JSON Formatter', 'pretty print beautify minify validate'),
+  t('pdf', 'markdown', 'Markdown to PDF', 'md document export'),
+  t('pdf', 'markdown', 'HTML to PDF', 'web page document', { format: 'html' }),
+  t('qr', 'make', 'QR code generator', 'link url barcode', { mode: 'url' }),
+  t('qr', 'make', 'QR with Logo', 'center image brand custom', { mode: 'url', logo: '1' }),
+  t('qr', 'make', 'Wi-Fi QR code', 'wireless password share auto connect', { mode: 'wifi' }),
+  t('qr', 'make', 'vCard contact QR', 'business card phone email', { mode: 'vcard' }),
+  t('qr', 'make', 'UPI payment QR', 'india pay vpa gpay phonepe', { mode: 'upi' }),
+  t('qr', 'scan', 'Scan QR code', 'read decode image clipboard'),
+  t('image', 'compress', 'Compress under 100KB', 'portal form exam college size kb', { kb: '100' }),
+  t('image', 'compress', 'Compress under 50KB', 'portal signature photo kb', { kb: '50' }),
+  t('image', 'compress', 'Compress under 200KB', 'portal kb', { kb: '200' }),
+  t('image', 'optimize', 'Convert to WebP', 'image format optimize', { format: 'webp' }),
+  t('image', 'optimize', 'Convert to JPG / PNG', 'image format', { format: 'jpeg' }),
+  t('image', 'optimize', 'Make ICO favicon', 'icon windows favicon', { format: 'ico' }),
+  t('image', 'optimize', 'Batch resize images', 'width percent scale'),
+  t('image', 'optimize', 'Remove EXIF / GPS', 'metadata privacy location strip'),
+  t('image', 'crop', 'Passport size photo', 'crop 35x45 2x2 visa id', { preset: 'passport' }),
+  t('image', 'crop', 'Crop image', 'aspect ratio square 16:9'),
+  t('ocr', 'ocr', 'Extract text from image (OCR)', 'screenshot tesseract hindi'),
+  t('ocr', 'ocr', 'OCR scanned PDF', 'pdf scan text recognize searchable'),
+  t('media', 'download', 'Download video', 'youtube mp4 yt-dlp 4k best'),
+  t('media', 'download', 'Download 1080p', 'full hd mp4', { preset: '1080' }),
+  t('media', 'download', 'Download 720p', 'small mp4 data saver', { preset: '720' }),
+  t('media', 'download', 'Download as MP3 320k', 'audio music', { preset: 'mp3' }),
+  t('media', 'download', 'Download as GIF', 'animated clip', { preset: 'gif' }),
+  t('media', 'download', 'Download subtitles', 'srt captions transcript', { preset: 'subs' }),
+  t('media', 'trim', 'Trim video or audio', 'cut clip ffmpeg', { mode: 'trim' }),
+  t('media', 'trim', 'Compress video', 'smaller h264', { mode: 'compress' }),
+  t('media', 'trim', 'Video to GIF', 'animated', { mode: 'gif' }),
+  t('media', 'trim', 'Extract MP3 from video', 'audio', { mode: 'mp3' }),
+  t('dev', 'auto', 'Auto-detect & decode', 'paste anything smart'),
+  t('dev', 'json', 'Format JSON', 'pretty print beautify minify validate'),
   t('dev', 'json', 'JSON Diff', 'compare', { mode: 'diff' }),
   t('dev', 'convert', 'JSON ⇄ YAML', 'convert config'),
-  t('dev', 'convert', 'CSV to JSON', 'convert table spreadsheet', { from: 'csv' }),
-  t('dev', 'jwt', 'JWT Decoder', 'token inspect'),
+  t('dev', 'convert', 'CSV to JSON', 'table spreadsheet', { from: 'csv' }),
+  t('dev', 'jwt', 'Decode JWT', 'token inspect claims'),
+  t('dev', 'diff', 'Text Diff', 'compare side by side'),
   t('dev', 'regex', 'Regex Tester', 'regular expression match'),
   t('dev', 'regex', 'Base64 encode / decode', 'encoding', { op: 'b64' }),
   t('dev', 'regex', 'URL encode / decode', 'percent encoding', { op: 'url' }),
-  t('dev', 'diff', 'Text Diff', 'compare files changes'),
-  t('dev', 'bits', 'Number base converter', 'binary octal decimal hex radix'),
-  t('dev', 'bits', 'Bitwise calculator', 'and or xor shift twos complement bits', { view: 'ops' }),
-  t('dev', 'bits', 'ASCII / Unicode table', 'char code point utf-8', { view: 'ascii' }),
-  t('dev', 'bits', 'Unix timestamp converter', 'epoch date time iso', { view: 'time' }),
-  t('dev', 'gen', 'SHA-256 hash', 'checksum digest md5 sha1 sha512'),
-  t('dev', 'gen', 'UUID Generator', 'guid random v4 v7'),
+  t('dev', 'gen', 'SHA-256 hash', 'checksum md5 sha1 sha512'),
+  t('dev', 'gen', 'UUID Generator', 'guid v4 v7'),
   t('dev', 'gen', 'Password Generator', 'secure random passphrase'),
-  t('dev', 'card', 'Code screenshot card', 'snippet image png share'),
+  t('dev', 'bits', 'Unix timestamp converter', 'epoch date time iso', { view: 'time' }),
+  t('dev', 'bits', 'Number base converter', 'binary hex octal'),
+  t('dev', 'cron', 'Cron expression explainer', 'schedule crontab next runs'),
+  t('dev', 'color', 'Color converter', 'hex rgb hsl contrast'),
+  t('dev', 'card', 'Code screenshot card', 'snippet image share'),
+  t('clipboard', 'history', 'Clipboard history', 'copy paste pins recent'),
+  t('whiteboard', 'canvas', 'Whiteboard', 'excalidraw draw sketch'),
+  t('api', 'lab', 'API Lab', 'http rest request curl get post'),
+  t('settings', 'general', 'Settings', 'preferences'),
+  t('settings', 'general', 'Toggle theme', 'dark light system appearance', { section: 'theme' }),
+  t('settings', 'general', 'Check for Updates', 'version upgrade', { section: 'updates' }),
 ];
+
+export const COMMANDS: PaletteCommand[] = ALL_COMMANDS.filter((c) => hasModule(c.module));
 
 export interface NavApi {
   module: ModuleId;
   tools: Record<ModuleId, string>;
-  intent: { seq: number; module: ModuleId; data: Intent } | null;
+  intent: { seq: number; module: ModuleId; tool?: string; data: Intent } | null;
   go: (module: ModuleId, tool?: string, intent?: Intent) => void;
 }
 
@@ -237,9 +260,9 @@ export const useNav = () => useContext(NavCtx);
  * Subscribe a module to intents addressed to it. `seq` changes on every
  * navigation, so effects can depend on it to re-apply the same intent.
  */
-export function useIntent(module: ModuleId): { seq: number; data: Intent } | null {
+export function useIntent(module: ModuleId, tool?: string): { seq: number; data: Intent } | null {
   const { intent } = useNav();
-  return intent && intent.module === module ? intent : null;
+  return intent && intent.module === module && (!tool || intent.tool === tool) ? intent : null;
 }
 
 export function fuzzyScore(query: string, text: string): number {

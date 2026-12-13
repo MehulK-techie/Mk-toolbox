@@ -49,10 +49,10 @@ export function useSlidingIndicator(selector: string, key: unknown) {
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'subtle';
 const variants: Record<Variant, string> = {
   primary:
-    'bg-accent text-accent-ink font-medium shadow-[inset_0_1px_0_rgb(255_255_255/0.35),0_1px_2px_rgb(0_0_0/0.4)] hover:bg-accent-strong disabled:bg-accent/40',
-  secondary: 'bg-panel-3 text-fg border border-line shadow-[inset_0_1px_0_rgb(255_255_255/0.04)] hover:border-line-strong hover:bg-[#232328]',
-  subtle: 'bg-white/[0.04] text-fg hover:bg-white/[0.08]',
-  ghost: 'text-muted hover:text-fg hover:bg-white/[0.05]',
+    'bg-accent text-accent-ink font-medium shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_1px_2px_rgb(0_0_0/0.3)] hover:bg-accent-strong disabled:bg-accent/40',
+  secondary: 'bg-panel-3 text-fg border border-line shadow-[inset_0_1px_0_rgb(255_255_255/0.04)] hover:border-line-strong hover:bg-panel-3/80',
+  subtle: 'bg-ink/[0.05] text-fg hover:bg-ink/[0.09]',
+  ghost: 'text-muted hover:text-fg hover:bg-ink/[0.06]',
   danger: 'bg-err/10 text-err border border-err/20 hover:bg-err/20',
 };
 
@@ -99,8 +99,8 @@ export function IconButton({
       aria-label={label}
       {...rest}
       className={cx(
-        'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted transition-[background-color,color,transform] duration-150 hover:bg-white/[0.06] hover:text-fg enabled:active:scale-90 disabled:opacity-40',
-        active && 'bg-white/[0.08] text-fg',
+        'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted transition-[background-color,color,transform] duration-150 hover:bg-ink/[0.06] hover:text-fg enabled:active:scale-90 disabled:opacity-40',
+        active && 'bg-ink/[0.08] text-fg',
         className,
       )}
     >
@@ -128,7 +128,7 @@ export function CopyButton({ text, label = 'Copy', size = 'sm', variant = 'secon
         }
       }}
     >
-      {done ? 'Copied' : label}
+      {done ? 'Copied ✓' : label}
     </Button>
   );
 }
@@ -354,7 +354,7 @@ export function Select<T extends string>({
               }}
               className={cx(
                 'flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-[12.5px]',
-                i === hi ? 'bg-white/[0.07] text-fg' : 'text-muted',
+                i === hi ? 'bg-ink/[0.07] text-fg' : 'text-muted',
               )}
             >
               <span className="truncate">{o.label}</span>
@@ -401,7 +401,7 @@ export function Panel({ children, className, title, actions }: { children: React
 
 export function Badge({ children, tone = 'neutral', className }: { children: ReactNode; tone?: 'neutral' | 'ok' | 'warn' | 'err' | 'accent'; className?: string }) {
   const tones = {
-    neutral: 'bg-white/[0.05] text-muted border-line',
+    neutral: 'bg-ink/[0.05] text-muted border-line',
     ok: 'bg-ok/10 text-ok border-ok/20',
     warn: 'bg-warn/10 text-warn border-warn/20',
     err: 'bg-err/10 text-err border-err/20',
@@ -413,7 +413,7 @@ export function Badge({ children, tone = 'neutral', className }: { children: Rea
 export function Progress({ value, tone = 'accent', className, indeterminate }: { value: number; tone?: 'accent' | 'ok' | 'err'; className?: string; indeterminate?: boolean }) {
   const colors = { accent: 'bg-accent', ok: 'bg-ok', err: 'bg-err' };
   return (
-    <div className={cx('relative h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]', className)}>
+    <div className={cx('relative h-1.5 w-full overflow-hidden rounded-full bg-ink/[0.07]', className)}>
       {indeterminate ? (
         <div className={cx('absolute inset-y-0 w-1/3 animate-[indeterminate_1.1s_ease-in-out_infinite] rounded-full', colors[tone])} />
       ) : (
@@ -514,7 +514,7 @@ export function Dropzone({
       className={cx(
         'group flex cursor-default flex-col items-center justify-center rounded-xl border border-dashed text-center transition-all duration-200 ease-[var(--ease-spring)] outline-none',
         compact ? 'gap-1 px-4 py-4' : 'gap-2 px-6 py-10',
-        over ? 'dropzone-active scale-[1.01] border-transparent bg-accent/[0.06]' : 'border-line-strong bg-panel/60 hover:border-white/25 hover:bg-panel',
+        over ? 'dropzone-active scale-[1.01] border-transparent bg-accent/[0.06]' : 'border-line-strong bg-panel/60 hover:border-ink/25 hover:bg-panel',
         className,
       )}
     >
@@ -578,7 +578,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={api}>
       {children}
-      <div className="pointer-events-none fixed right-4 bottom-4 z-[100] flex w-[360px] flex-col gap-2">
+      <div className="pointer-events-none fixed inset-x-3 bottom-[calc(80px+env(safe-area-inset-bottom))] z-[100] flex flex-col gap-2 md:inset-x-auto md:right-4 md:bottom-4 md:w-[360px]">
         {items.map((t) => (
           <div
             key={t.id}
@@ -612,13 +612,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 export function ToolHeader({ title, description, actions, tabs }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; tabs?: ReactNode }) {
   return (
-    <div className="flex shrink-0 flex-col gap-3 border-b border-line px-6 pt-5 pb-4">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-[17px] font-semibold tracking-tight text-fg">{title}</h1>
-          {description && <p className="mt-0.5 text-[12.5px] text-muted">{description}</p>}
+    <div className="flex shrink-0 flex-col gap-3 border-b border-line px-4 pt-3 pb-3 md:px-6 md:pt-5 md:pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1">
+          <h1 className="hidden text-[18px] font-semibold tracking-tight text-fg md:block">{title}</h1>
+          {description && <p className="mt-0.5 line-clamp-2 text-[12.5px] text-muted">{description}</p>}
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>
       {tabs}
     </div>
@@ -641,6 +641,51 @@ export function StatRow({ items }: { items: { label: string; value: ReactNode; t
           </span>
         </div>
       ))}
+    </div>
+  );
+}
+
+// -------------------------------------------------------- Responsive split
+
+/**
+ * Two panes side by side on wide screens; on phones a segmented
+ * "Input | Output" switch shows one full-width pane at a time.
+ */
+export function Workbench({
+  left,
+  right,
+  labels = ['Input', 'Output'],
+  className,
+  mobileTab,
+  onMobileTab,
+}: {
+  left: ReactNode;
+  right: ReactNode;
+  labels?: [string, string];
+  className?: string;
+  mobileTab?: 0 | 1;
+  onMobileTab?: (t: 0 | 1) => void;
+}) {
+  const [own, setOwn] = useState<0 | 1>(0);
+  const tab = mobileTab ?? own;
+  const setTab = onMobileTab ?? setOwn;
+  return (
+    <div className={cx('flex min-h-0 flex-1 flex-col gap-3', className)}>
+      <div className="md:hidden">
+        <Segmented
+          full
+          value={tab === 1 ? 'b' : 'a'}
+          onChange={(v) => setTab(v === 'b' ? 1 : 0)}
+          options={[
+            { value: 'a', label: labels[0] },
+            { value: 'b', label: labels[1] },
+          ]}
+        />
+      </div>
+      <div className="grid min-h-0 flex-1 gap-4 md:grid-cols-2">
+        <div className={cx('min-h-0 min-w-0 flex-col', tab === 0 ? 'flex' : 'hidden md:flex')}>{left}</div>
+        <div className={cx('min-h-0 min-w-0 flex-col', tab === 1 ? 'flex' : 'hidden md:flex')}>{right}</div>
+      </div>
     </div>
   );
 }

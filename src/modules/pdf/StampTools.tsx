@@ -164,7 +164,7 @@ export function PageNumbers({ state }: { state: PdfState }) {
                       'flex h-7 items-center rounded-md px-2 transition-colors',
                       h === 'left' ? 'justify-start' : h === 'right' ? 'justify-end' : 'justify-center',
                       v === 'top' ? 'items-start pt-1' : 'items-end pb-1',
-                      o.v === v && o.h === h ? 'bg-accent/20 text-accent' : 'text-subtle hover:bg-white/[0.05]',
+                      o.v === v && o.h === h ? 'bg-accent/20 text-accent' : 'text-subtle hover:bg-ink/[0.05]',
                     )}
                   >
                     <span className="h-1 w-3 rounded-full bg-current" />

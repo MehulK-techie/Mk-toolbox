@@ -1,55 +1,73 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType } from 'react';
-import { Sidebar } from './components/Sidebar';
+import { BottomNav, MoreSheet, Sidebar, TopBar } from './components/Shell';
 import { CommandPalette } from './components/CommandPalette';
+import { ClipboardDrawer, useClipboardWatcher } from './components/Clipboard';
 import { Spinner, ToastProvider } from './components/ui';
-import { MODULES, NavCtx, type Intent, type ModuleId, type NavApi } from './lib/nav';
+import { hasModule, MODULES, NavCtx, type Intent, type ModuleId, type NavApi } from './lib/nav';
 import { SystemProvider } from './lib/system';
+import { UpdatesProvider } from './lib/updates';
+import { useThemeSync } from './lib/theme';
+import { useIsMobile } from './lib/useMobile';
 
 // Each module is its own chunk; once opened it stays mounted (hidden) so that
 // queues, half-finished work and inputs survive switching between modules.
 const views: Record<ModuleId, ComponentType> = {
   home: lazy(() => import('./modules/home/Home')),
   pdf: lazy(() => import('./modules/pdf/PdfStudio')),
-  media: lazy(() => import('./modules/media/MediaDownloader')),
-  image: lazy(() => import('./modules/image/ImageMedia')),
+  qr: lazy(() => import('./modules/qr/QrStudio')),
+  image: lazy(() => import('./modules/image/ImageStudio')),
   ocr: lazy(() => import('./modules/ocr/OcrTool')),
+  media: lazy(() => import('./modules/media/MediaStudio')),
   dev: lazy(() => import('./modules/dev/DevKnife')),
-  scratch: lazy(() => import('./modules/scratch/ScratchModule')),
+  clipboard: lazy(() => import('./modules/clipboard/ClipboardModule')),
   whiteboard: lazy(() => import('./modules/whiteboard/Whiteboard')),
   api: lazy(() => import('./modules/api/ApiLab')),
+  settings: lazy(() => import('./modules/settings/Settings')),
 };
 
 const defaultTools = Object.fromEntries(MODULES.map((m) => [m.id, m.tools[0].id])) as Record<ModuleId, string>;
 
+function initialModule(): ModuleId {
+  // A #module/tool hash (e.g. #pdf/merge) opens that tool directly.
+  const fromHash = location.hash.slice(1).split('/')[0];
+  if (hasModule(fromHash)) return fromHash;
+  const saved = localStorage.getItem('mk.module') ?? '';
+  return hasModule(saved) ? saved : 'home';
+}
+
+function initialTools(): Record<ModuleId, string> {
+  try {
+    const saved = JSON.parse(localStorage.getItem('mk.tools') || '{}') as Record<string, string>;
+    const t = { ...defaultTools };
+    for (const m of MODULES) if (m.tools.some((x) => x.id === saved[m.id])) t[m.id] = saved[m.id];
+    const [m, tool] = location.hash.slice(1).split('/');
+    if (tool && hasModule(m) && MODULES.find((x) => x.id === m)?.tools.some((x) => x.id === tool)) t[m] = tool;
+    return t;
+  } catch {
+    return defaultTools;
+  }
+}
+
 export default function App() {
-  const [module, setModule] = useState<ModuleId>(() => {
-    // A #module/tool hash (e.g. #pdf/merge) opens that tool directly.
-    const fromHash = location.hash.slice(1).split('/')[0] as ModuleId;
-    if (MODULES.some((m) => m.id === fromHash)) return fromHash;
-    const saved = localStorage.getItem('mk.module') as ModuleId | null;
-    return saved && MODULES.some((m) => m.id === saved) ? saved : 'home';
-  });
-  const [tools, setTools] = useState<Record<ModuleId, string>>(() => {
-    try {
-      const t = { ...defaultTools, ...JSON.parse(localStorage.getItem('mk.tools') || '{}') };
-      const [m, tool] = location.hash.slice(1).split('/') as [ModuleId, string | undefined];
-      if (tool && MODULES.find((x) => x.id === m)?.tools.some((x) => x.id === tool)) t[m] = tool;
-      return t;
-    } catch {
-      return defaultTools;
-    }
-  });
+  useThemeSync();
+  useClipboardWatcher();
+  const mobile = useIsMobile();
+  const [module, setModule] = useState<ModuleId>(initialModule);
+  const [tools, setTools] = useState<Record<ModuleId, string>>(initialTools);
   const [intent, setIntent] = useState<NavApi['intent']>(null);
   const [mounted, setMounted] = useState<Set<ModuleId>>(() => new Set([module]));
-  // Phones and narrow windows start with the icon-only sidebar.
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('mk.sidebar') === '1' || window.innerWidth < 760);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('mk.sidebar') === '1');
   const [palette, setPalette] = useState(false);
+  const [clipOpen, setClipOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const go = useCallback((m: ModuleId, tool?: string, data?: Intent) => {
+    if (!hasModule(m)) return;
     setModule(m);
     setMounted((s) => (s.has(m) ? s : new Set(s).add(m)));
+    setMoreOpen(false);
     if (tool) setTools((t) => ({ ...t, [m]: tool }));
-    if (data || tool) setIntent((prev) => ({ seq: (prev?.seq ?? 0) + 1, module: m, data: data ?? {} }));
+    if (data || tool) setIntent((prev) => ({ seq: (prev?.seq ?? 0) + 1, module: m, tool, data: data ?? {} }));
   }, []);
 
   useEffect(() => localStorage.setItem('mk.module', module), [module]);
@@ -61,16 +79,19 @@ export default function App() {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod || e.altKey) return;
       const k = e.key.toLowerCase();
-      if (k === 'k') {
+      if (k === 'k' && !e.shiftKey) {
         e.preventDefault();
         setPalette((p) => !p);
       } else if (k === 'b' && !e.shiftKey) {
         e.preventDefault();
         setCollapsed((c) => !c);
-      } else if (/^[0-8]$/.test(k)) {
+      } else if (k === 'v' && e.shiftKey) {
         e.preventDefault();
+        setClipOpen((o) => !o);
+      } else if (!e.shiftKey && (/^[0-9]$/.test(k) || k === ',')) {
         const m = MODULES.find((x) => x.key === k);
         if (m) {
+          e.preventDefault();
           setPalette(false);
           go(m.id);
         }
@@ -91,39 +112,54 @@ export default function App() {
     };
   }, []);
 
-  const navApi = useMemo<NavApi>(
-    () => ({ module, tools, intent, go: (m, t, d) => go(m, t, d) }),
-    [module, tools, intent, go],
+  const navApi = useMemo<NavApi>(() => ({ module, tools, intent, go }), [module, tools, intent, go]);
+  const openPalette = useCallback(() => setPalette(true), []);
+  const openClipboard = useCallback(() => setClipOpen(true), []);
+
+  const views_ = (
+    <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+      {MODULES.filter((m) => mounted.has(m.id)).map((m) => {
+        const View = views[m.id];
+        return (
+          // display:none → block restarts the entrance animation on every switch.
+          <div key={m.id} data-module={m.id} className="animate-view-in absolute inset-0 flex flex-col" hidden={module !== m.id}>
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center">
+                  <Spinner />
+                </div>
+              }
+            >
+              <View />
+            </Suspense>
+          </div>
+        );
+      })}
+    </main>
   );
 
   return (
     <ToastProvider>
       <SystemProvider>
-        <NavCtx.Provider value={navApi}>
-          <div className="flex h-full w-full overflow-hidden bg-bg">
-            <Sidebar collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} onOpenPalette={() => setPalette(true)} />
-            <main className="relative min-w-0 flex-1 overflow-hidden">
-              {MODULES.filter((m) => mounted.has(m.id)).map((m) => {
-                const View = views[m.id];
-                return (
-                  // display:none → block restarts the entrance animation on every switch.
-                  <div key={m.id} className="animate-view-in absolute inset-0 flex flex-col" hidden={module !== m.id}>
-                    <Suspense
-                      fallback={
-                        <div className="flex h-full items-center justify-center">
-                          <Spinner />
-                        </div>
-                      }
-                    >
-                      <View />
-                    </Suspense>
-                  </div>
-                );
-              })}
-            </main>
-          </div>
-          <CommandPalette open={palette} onClose={() => setPalette(false)} />
-        </NavCtx.Provider>
+        <UpdatesProvider>
+          <NavCtx.Provider value={navApi}>
+            {mobile ? (
+              <div className="mobile-touch flex h-full w-full flex-col overflow-hidden bg-bg" data-shell="mobile">
+                <TopBar onOpenPalette={openPalette} onOpenClipboard={openClipboard} />
+                {views_}
+                <BottomNav moreOpen={moreOpen} onMore={() => setMoreOpen((o) => !o)} />
+                <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
+              </div>
+            ) : (
+              <div className="flex h-full w-full overflow-hidden bg-bg" data-shell="desktop">
+                <Sidebar collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} onOpenPalette={openPalette} onOpenClipboard={openClipboard} />
+                {views_}
+              </div>
+            )}
+            <ClipboardDrawer open={clipOpen} onClose={() => setClipOpen(false)} mobile={mobile} />
+            <CommandPalette open={palette} onClose={() => setPalette(false)} onOpenClipboard={openClipboard} />
+          </NavCtx.Provider>
+        </UpdatesProvider>
       </SystemProvider>
     </ToastProvider>
   );

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
-import { AlertTriangle, Ban, CheckCircle2, Clapperboard, FileVideo, FolderOpen, Minimize2, Music, Scissors } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, Clapperboard, FileVideo, FolderOpen, Image as ImageIcon, Minimize2, Music, Scissors } from 'lucide-react';
 import { Badge, Button, CopyButton, Field, Progress, Segmented, Slider, StatRow, Switch, useToast } from '../../components/ui';
 import { useIntent } from '../../lib/nav';
 import { INSTALL, useSystem } from '../../lib/system';
@@ -27,6 +27,8 @@ interface FfEvent {
   message: string | null;
 }
 
+type Mode = 'trim' | 'compress' | 'gif' | 'mp3';
+
 const MEDIA_FILTERS = [
   { name: 'Video & audio', extensions: ['mp4', 'mkv', 'mov', 'webm', 'avi', 'm4v', 'flv', 'wmv', 'ts', 'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus'] },
 ];
@@ -34,10 +36,12 @@ const MEDIA_FILTERS = [
 export default function Trimmer() {
   const toast = useToast();
   const { has, report } = useSystem();
-  const intent = useIntent('image');
+  const intent = useIntent('media');
   const [path, setPath] = useState<string | null>(null);
   const [probe, setProbe] = useState<Probe | null>(null);
-  const [mode, setMode] = useState<'trim' | 'compress'>('trim');
+  const [mode, setMode] = useState<Mode>('trim');
+  const [gifWidth, setGifWidth] = useState<'320' | '480' | '640'>('480');
+  const [gifFps, setGifFps] = useState<'10' | '15' | '24'>('15');
   const [start, setStart] = useState('00:00:00');
   const [end, setEnd] = useState('00:00:00');
   const [reencode, setReencode] = useState(false);
@@ -49,7 +53,7 @@ export default function Trimmer() {
 
   useEffect(() => {
     const m = intent?.data.mode;
-    if (m === 'trim' || m === 'compress') setMode(m);
+    if (m === 'trim' || m === 'compress' || m === 'gif' || m === 'mp3') setMode(m);
   }, [intent?.seq, intent?.data.mode]);
 
   useEffect(() => {
@@ -68,7 +72,7 @@ export default function Trimmer() {
       setImporting(false);
     }
   };
-  useInbox('image:trim', (files) => void fromFile(files[0]));
+  useInbox('media:trim', (files) => void fromFile(files[0]));
 
   const open = async () => {
     const [p] = await pickFiles({ filters: MEDIA_FILTERS, title: 'Choose a video or audio file' });
@@ -83,7 +87,7 @@ export default function Trimmer() {
       setStart('00:00:00');
       setEnd(toTimestamp(pr.duration ?? 0, true));
       setJob(null);
-      if (!pr.hasVideo) setMode('trim');
+      if (!pr.hasVideo) setMode((m) => (m === 'mp3' ? 'mp3' : 'trim'));
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -92,12 +96,13 @@ export default function Trimmer() {
   const s = parseTimestamp(start);
   const e = parseTimestamp(end);
   const dur = probe?.duration ?? 0;
-  const rangeError = mode === 'trim' && (s == null || e == null ? 'Use HH:MM:SS' : e <= s ? 'End must be after start' : dur && e > dur + 0.5 ? `File is only ${formatDuration(dur)} long` : null);
+  const ranged = mode !== 'compress';
+  const rangeError = ranged && (s == null || e == null ? 'Use HH:MM:SS' : e <= s ? 'End must be after start' : dur && e > dur + 0.5 ? `File is only ${formatDuration(dur)} long` : null);
 
   const run = async () => {
     if (!path || !probe) return;
-    const ext = mode === 'compress' ? 'mp4' : (path.split('.').pop() ?? 'mp4');
-    const suffix = mode === 'compress' ? `-crf${crf}` : `-trim`;
+    const ext = mode === 'compress' ? 'mp4' : mode === 'gif' ? 'gif' : mode === 'mp3' ? 'mp3' : (path.split('.').pop() ?? 'mp4');
+    const suffix = mode === 'compress' ? `-crf${crf}` : mode === 'gif' ? '' : mode === 'mp3' ? '' : `-trim`;
     // Dropped files live in a temp copy: suggest the Downloads folder instead.
     const defaultOut = isTempCopy(path)
       ? await join(await getOutputDir(), `${stripExt(baseName(path).replace(/^[0-9a-z]+-/, ''))}${suffix}.${ext}`)
@@ -113,13 +118,15 @@ export default function Trimmer() {
           input: path,
           output: out,
           mode,
-          start: mode === 'trim' ? start : null,
-          end: mode === 'trim' ? end : null,
+          start: ranged && s ? start : null,
+          end: ranged && e != null && !(dur && Math.abs(e - dur) < 0.5) ? end : null,
           reencode,
           crf,
           preset,
           maxHeight: mode === 'compress' && maxH !== '0' ? Number(maxH) : null,
-          audioBitrate: 128,
+          audioBitrate: mode === 'mp3' ? 320 : 128,
+          gifWidth: Number(gifWidth),
+          gifFps: Number(gifFps),
           hasVideo: probe.hasVideo,
           duration: probe.duration,
         },
@@ -133,8 +140,8 @@ export default function Trimmer() {
   const preview = path && isTauri ? convertFileSrc(path) : null;
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="min-w-0 flex-1 overflow-y-auto p-6">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+      <div className="min-w-0 flex-1 p-4 md:overflow-y-auto md:p-6">
         <div className="flex flex-col gap-4">
           {report && !has('ffmpeg') && (
             <div className="flex flex-col gap-2 rounded-xl border border-warn/25 bg-warn/[0.06] p-4">
@@ -163,7 +170,7 @@ export default function Trimmer() {
                 const f = e.dataTransfer.files[0];
                 if (f) void fromFile(f);
               }}
-              className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong bg-panel/60 px-6 py-12 transition-colors hover:border-white/25 hover:bg-panel"
+              className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong bg-panel/60 px-6 py-12 transition-colors hover:border-ink/25 hover:bg-panel"
             >
               <div className="mb-1 flex size-11 items-center justify-center rounded-xl border border-line bg-panel-2 text-muted">
                 <Clapperboard className="size-4" />
@@ -195,6 +202,18 @@ export default function Trimmer() {
                     <audio ref={videoRef as unknown as React.RefObject<HTMLAudioElement>} src={preview} controls className="w-full p-3" />
                   )}
                 </div>
+              )}
+              {probe && dur > 0 && ranged && (
+                <TrimBar
+                  duration={dur}
+                  start={s ?? 0}
+                  end={e ?? dur}
+                  onChange={(a, b) => {
+                    setStart(toTimestamp(a, true));
+                    setEnd(toTimestamp(b, true));
+                    if (videoRef.current) videoRef.current.currentTime = a;
+                  }}
+                />
               )}
               {probe && (
                 <details className="rounded-lg border border-line bg-panel px-3 py-2 text-[11.5px] text-subtle">
@@ -240,12 +259,12 @@ export default function Trimmer() {
                     )}
                     {job.status === 'done' && job.output && (
                       <Button size="sm" icon={<FolderOpen className="size-3.5" />} onClick={() => void revealPath(job.output!)}>
-                        Show in File Manager
+                        Show file
                       </Button>
                     )}
                     {job.status === 'done' && job.output && (
                       <Button size="sm" variant="ghost" onClick={() => void revealPath(dirName(job.output!))}>
-                        Open folder
+                        Open in Folder
                       </Button>
                     )}
                   </div>
@@ -256,7 +275,7 @@ export default function Trimmer() {
         </div>
       </div>
 
-      <aside className="w-[300px] shrink-0 overflow-y-auto border-l border-line bg-[#0c0c0e] p-5">
+      <aside className="w-full shrink-0 border-t border-line bg-sunken p-4 md:w-[300px] md:overflow-y-auto md:border-t-0 md:border-l md:p-5">
         <div className="flex flex-col gap-5">
           <Field label="Mode">
             <Segmented
@@ -266,11 +285,13 @@ export default function Trimmer() {
               onChange={setMode}
               options={[
                 { value: 'trim', label: 'Trim', icon: <Scissors className="size-3.5" /> },
-                { value: 'compress', label: 'Compress', icon: <Minimize2 className="size-3.5" />, disabled: !!probe && !probe.hasVideo },
+                { value: 'compress', label: 'MP4', icon: <Minimize2 className="size-3.5" />, disabled: !!probe && !probe.hasVideo },
+                { value: 'gif', label: 'GIF', icon: <ImageIcon className="size-3.5" />, disabled: !!probe && !probe.hasVideo },
+                { value: 'mp3', label: 'MP3', icon: <Music className="size-3.5" /> },
               ]}
             />
           </Field>
-          {mode === 'trim' ? (
+          {ranged ? (
             <>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Start">
@@ -295,8 +316,24 @@ export default function Trimmer() {
               ) : (
                 s != null && e != null && <span className="text-[11.5px] text-subtle">Clip length {formatDuration(e - s)}</span>
               )}
-              <Switch checked={reencode} onChange={setReencode} label="Frame-accurate" hint={reencode ? 'Re-encodes (H.264/AAC) — slower' : 'Stream copy: instant, cuts on keyframes'} />
-              {reencode && probe?.hasVideo && <Slider label="Quality (CRF)" min={16} max={34} value={crf} onChange={setCrf} />}
+              {mode === 'trim' && (
+                <>
+                  <Switch checked={reencode} onChange={setReencode} label="Frame-accurate" hint={reencode ? 'Re-encodes (H.264/AAC), slower' : 'Stream copy: instant, cuts on keyframes'} />
+                  {reencode && probe?.hasVideo && <Slider label="Quality (CRF)" min={16} max={34} value={crf} onChange={setCrf} />}
+                </>
+              )}
+              {mode === 'gif' && (
+                <>
+                  <Field label="Width">
+                    <Segmented full size="sm" value={gifWidth} onChange={setGifWidth} options={[{ value: '320', label: '320px' }, { value: '480', label: '480px' }, { value: '640', label: '640px' }]} />
+                  </Field>
+                  <Field label="Frame rate">
+                    <Segmented full size="sm" value={gifFps} onChange={setGifFps} options={[{ value: '10', label: '10 fps' }, { value: '15', label: '15 fps' }, { value: '24', label: '24 fps' }]} />
+                  </Field>
+                  <p className="-mt-2 text-[11px] text-subtle">Keep GIFs short (under ~10 s): they grow fast.</p>
+                </>
+              )}
+              {mode === 'mp3' && <p className="text-[11.5px] text-subtle">Extracts the audio track as MP3 at 320 kbps.</p>}
             </>
           ) : (
             <>
@@ -334,19 +371,69 @@ export default function Trimmer() {
           <Button
             variant="primary"
             size="lg"
-            icon={mode === 'trim' ? <Scissors className="size-4" /> : <Minimize2 className="size-4" />}
+            icon={mode === 'trim' ? <Scissors className="size-4" /> : mode === 'gif' ? <ImageIcon className="size-4" /> : mode === 'mp3' ? <Music className="size-4" /> : <Minimize2 className="size-4" />}
             disabled={!path || !!rangeError || job?.status === 'running' || !has('ffmpeg')}
             onClick={() => void run()}
           >
-            {mode === 'trim' ? 'Trim & save…' : 'Compress to MP4…'}
+            {{ trim: 'Trim & save…', compress: 'Compress to MP4…', gif: 'Make GIF…', mp3: 'Extract MP3…' }[mode]}
           </Button>
           <p className="font-mono text-[10.5px] leading-relaxed break-all text-subtle">
             {mode === 'trim'
               ? `ffmpeg -ss ${start} -i in -t … ${reencode ? `-c:v libx264 -crf ${crf}` : '-c copy'}`
-              : `ffmpeg -i in ${maxH !== '0' ? `-vf scale=-2:${maxH} ` : ''}-c:v libx264 -crf ${crf} -preset ${preset} -c:a aac -b:a 128k`}
+              : mode === 'gif'
+                ? `ffmpeg -ss ${start} -i in -vf fps=${gifFps},scale=${gifWidth}:-1,palettegen/paletteuse out.gif`
+                : mode === 'mp3'
+                  ? `ffmpeg -ss ${start} -i in -vn -c:a libmp3lame -b:a 320k out.mp3`
+                  : `ffmpeg -i in ${maxH !== '0' ? `-vf scale=-2:${maxH} ` : ''}-c:v libx264 -crf ${crf} -preset ${preset} -c:a aac -b:a 128k`}
           </p>
         </div>
       </aside>
+    </div>
+  );
+}
+
+/** Visual start/end selection over the clip's duration. */
+export function TrimBar({ duration, start, end, onChange }: { duration: number; start: number; end: number; onChange: (start: number, end: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<'start' | 'end' | null>(null);
+  const at = (clientX: number) => {
+    const r = ref.current!.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * duration;
+  };
+  const move = (clientX: number) => {
+    const t = at(clientX);
+    if (drag.current === 'start') onChange(Math.min(t, end - 0.2), end);
+    else if (drag.current === 'end') onChange(start, Math.max(t, start + 0.2));
+  };
+  const a = (start / duration) * 100;
+  const b = (Math.min(end, duration) / duration) * 100;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div
+        ref={ref}
+        data-testid="trim-bar"
+        className="relative h-11 touch-none rounded-lg border border-line bg-panel-2"
+        onPointerDown={(e) => {
+          const t = at(e.clientX);
+          drag.current = Math.abs(t - start) < Math.abs(t - end) ? 'start' : 'end';
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          move(e.clientX);
+        }}
+        onPointerMove={(e) => drag.current && move(e.clientX)}
+        onPointerUp={() => (drag.current = null)}
+      >
+        <div className="absolute inset-y-0 rounded-md border-y-2 border-accent bg-accent/15" style={{ left: `${a}%`, width: `${Math.max(0, b - a)}%` }} />
+        {[a, b].map((p, i) => (
+          <span key={i} className="absolute inset-y-0 -ml-1.5 flex w-3 items-center justify-center rounded-md bg-accent shadow" style={{ left: `${p}%` }}>
+            <span className="h-4 w-0.5 rounded-full bg-white/80" />
+          </span>
+        ))}
+      </div>
+      <div className="flex justify-between font-mono text-[11px] text-subtle">
+        <span>{formatDuration(start)}</span>
+        <span className="text-muted">{formatDuration(Math.max(0, end - start))} selected</span>
+        <span>{formatDuration(end)}</span>
+      </div>
     </div>
   );
 }

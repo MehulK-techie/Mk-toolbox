@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "react", "oxc"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "react/set-state-in-effect": "off",
+    "react/purity": "off",
+    "react/immutability": "off",
+    "react/refs": "off",
+    "react-hooks/exhaustive-deps": "off"
+  },
+  "ignorePatterns": ["src-tauri/**", "dist/**"]
+}

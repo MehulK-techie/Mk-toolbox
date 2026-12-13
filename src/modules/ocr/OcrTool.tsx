@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { readClipboardImage } from '../../lib/clipboardImage';
-import { ClipboardPaste, FileCheck2, FileDown, FileText, NotebookPen, ScanText, Wand2, X } from 'lucide-react';
-import { Badge, Button, CopyButton, cx, Dropzone, Field, Progress, Segmented, Switch, ToolHeader, useToast } from '../../components/ui';
+import { Camera, ClipboardPaste, Crop, FileCheck2, FileDown, FileText, ScanText, Wand2, X } from 'lucide-react';
+import { Badge, Button, CopyButton, cx, Dropzone, Field, Progress, Segmented, Switch, ToolHeader, useToast, Workbench } from '../../components/ui';
 import { useInbox } from '../../lib/inbox';
 import { closePdf, isPasswordError, isPdf, openPdfJs, parseRanges, PDF_FILTER, readFile, renderPage, thumbnail } from '../../lib/pdf';
 import { useNav } from '../../lib/nav';
 import { layoutText, recognize, type OcrEngine, type OcrLang, type OcrLine } from '../../lib/ocr';
 import { cleanupText, type CleanupOptions } from '../../lib/textCleanup';
-import { sendToScratchpad } from '../../lib/scratchInbox';
+import { prepareForOcr, toMarkdown, type Enhance, type NormBox } from '../../lib/ocrPrep';
 import type { SearchablePage } from '../../lib/searchablePdf';
 import { useSystem } from '../../lib/system';
 import { shortcut } from '../../lib/platform';
@@ -70,6 +70,11 @@ export default function OcrTool() {
       return { mergeWraps: false, preserveIndent: false, trim: true };
     }
   });
+  const [crop, setCrop] = useState<NormBox | null>(null);
+  const [enhance, setEnhance] = useState<Enhance>('off');
+  const [paneTab, setPaneTab] = useState<0 | 1>(0);
+  /** The cropped / enhanced canvas the last image OCR ran on (searchable PDF uses it too). */
+  const prepared = useRef<HTMLCanvasElement | null>(null);
   const native = has('tesseract');
   // Word boxes come from the bundled engine; the native CLI returns plain text.
   const bundled = engine === 'bundled' || (engine === 'auto' && !(isTauri && native));
@@ -89,6 +94,9 @@ export default function OcrTool() {
     setRaw('');
     setMeta(null);
     setResults([]);
+    setCrop(null);
+    setPaneTab(0);
+    prepared.current = null;
   }, []);
 
   const setImage = useCallback((blob: Blob, name: string) => replaceSrc({ name, blob, url: URL.createObjectURL(blob) }), [replaceSrc]);
@@ -205,7 +213,10 @@ export default function OcrTool() {
     setProgress({ p: 0, status: 'starting' });
     setResults([{ n: 1, status: 'running' }]);
     try {
-      const res = await recognize(src.blob, { ...ocrOpts(bundled), onProgress: (p, status) => setProgress({ p, status }) });
+      const input = await prepareForOcr(src.blob, crop, enhance);
+      prepared.current = input instanceof HTMLCanvasElement ? input : null;
+      const res = await recognize(input, { ...ocrOpts(bundled), onProgress: (p, status) => setProgress({ p, status }) });
+      setPaneTab(1);
       setRaw(res.lines && clean.preserveIndent ? layoutText(res.lines) : res.text);
       setMeta({ engine: res.engine, confidence: res.confidence, note: res.note });
       setResults([{ n: 1, status: 'ocr', lines: res.lines, imgW: res.size?.w, imgH: res.size?.h }]);
@@ -246,6 +257,9 @@ export default function OcrTool() {
           image = await renderPage(page, SCAN_SCALE);
           page.cleanup();
           [width, height] = [vp.width, vp.height];
+        } else if (prepared.current) {
+          image = prepared.current;
+          [width, height] = [prepared.current.width * 0.75, prepared.current.height * 0.75];
         } else {
           image = src.blob;
           const bmp = await createImageBitmap(src.blob);
@@ -294,75 +308,98 @@ export default function OcrTool() {
   return (
     <>
       <ToolHeader
-        title="OCR & Smart Reader"
-        description={`Drop a screenshot or a scanned PDF, or paste with ${shortcut('V')}. English + Hindi (Devanagari), fully offline.`}
+        title="OCR & Scan Studio"
+        description={`Paste a screenshot (${shortcut('V')}), drop an image or scanned PDF, or take a photo. Crop a region, clean it up, extract editable text. English + Hindi, offline.`}
         actions={<Badge tone={native ? 'ok' : 'neutral'}>{native ? 'Native tesseract available' : 'Bundled engine (tesseract.js)'}</Badge>}
       />
-      <div className="@container flex min-h-0 flex-1 flex-col @3xl:flex-row">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-6">
+      <div className="@container flex min-h-0 flex-1 flex-col overflow-y-auto @3xl:flex-row @3xl:overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col gap-4 p-4 @3xl:min-h-0 @3xl:overflow-y-auto md:p-6">
           {!src ? (
             <>
               <Dropzone accept="image/*,.pdf,application/pdf" multiple={false} onFiles={(f) => take(f[0])} title={`Drop an image or a scanned PDF, or press ${shortcut('V')}`} subtitle="PNG, JPG, WebP, BMP, PDF…" icon={<ScanText className="size-4" />} />
-              <Button className="self-center" icon={<ClipboardPaste className="size-3.5" />} onClick={() => void pasteNative()}>
-                Paste from clipboard
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button icon={<ClipboardPaste className="size-3.5" />} onClick={() => void pasteNative()}>
+                  Paste from clipboard
+                </Button>
+                <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-panel-3 px-3 text-[13px] font-medium md:hidden">
+                  <Camera className="size-4" /> Take photo
+                  <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => e.target.files?.[0] && take(e.target.files[0])} />
+                </label>
+              </div>
             </>
           ) : (
-            <div className="grid min-h-0 flex-1 gap-4 @2xl:grid-cols-2">
-              <div className="relative flex min-h-[300px] flex-col overflow-hidden rounded-xl border border-line">
-                <div className="flex h-9 items-center gap-2 border-b border-line bg-panel px-3 text-[12px]">
-                  {src.pdf && <FileText className="size-3.5 shrink-0 text-accent" />}
-                  <span className="min-w-0 flex-1 truncate text-muted">{src.name}</span>
-                  {src.pdf && <Badge>{src.pdf.pages} pages</Badge>}
-                  <button type="button" title="Remove" className="rounded p-0.5 text-subtle hover:bg-white/10 hover:text-fg" onClick={() => replaceSrc(null)}>
-                    <X className="size-3.5" />
-                  </button>
+            <Workbench
+              labels={['Image', 'Text']}
+              mobileTab={paneTab}
+              onMobileTab={setPaneTab}
+              left={
+                <div className="relative flex min-h-[300px] flex-1 flex-col overflow-hidden rounded-xl border border-line">
+                  <div className="flex h-10 items-center gap-2 border-b border-line bg-panel px-3 text-[12px]">
+                    {src.pdf && <FileText className="size-3.5 shrink-0 text-accent" />}
+                    <span className="min-w-0 flex-1 truncate text-muted">{src.name}</span>
+                    {src.pdf && <Badge>{src.pdf.pages} pages</Badge>}
+                    {!src.pdf && crop && (
+                      <button type="button" className="touch-exempt text-[11.5px] text-accent" onClick={() => setCrop(null)}>
+                        Clear crop
+                      </button>
+                    )}
+                    <button type="button" title="Remove" className="touch-exempt rounded p-1 text-subtle hover:bg-ink/10 hover:text-fg" onClick={() => replaceSrc(null)}>
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                  <div className="checker flex flex-1 items-center justify-center overflow-auto p-3">
+                    {src.pdf ? (
+                      <img src={src.url} alt="" className="max-h-full max-w-full object-contain" />
+                    ) : (
+                      <CropArea url={src.url} crop={crop} onCrop={setCrop} enhance={enhance} />
+                    )}
+                  </div>
+                  {!src.pdf && <div className="flex items-center gap-1.5 border-t border-line bg-panel px-3 py-1.5 text-[11px] text-subtle"><Crop className="size-3" /> Drag on the image to OCR only that region</div>}
                 </div>
-                <div className="checker flex flex-1 items-center justify-center overflow-auto p-3">
-                  <img src={src.url} alt="" className="max-h-full max-w-full object-contain" />
+              }
+              right={
+                <div className="flex min-h-[300px] flex-1 flex-col gap-2">
+                  {progress && (
+                    <div className="flex flex-col gap-1.5">
+                      <Progress value={progress.p * 100} indeterminate={progress.p <= 0} />
+                      <span className="text-[11.5px] text-subtle first-letter:uppercase">{progress.status}…</span>
+                    </div>
+                  )}
+                  {chips.length > 0 && (
+                    <div className="flex max-h-20 flex-wrap gap-1 overflow-y-auto">
+                      {chips.map((r) => (
+                        <span
+                          key={r.n}
+                          title={{ queued: 'Waiting', running: 'Working…', text: 'Used the PDF’s own text', ocr: 'Recognized with OCR', error: 'Failed' }[r.status]}
+                          className={cx(
+                            'inline-flex h-5 min-w-7 items-center justify-center rounded-md border px-1 font-mono text-[10.5px] transition-colors duration-300',
+                            r.status === 'queued' && 'border-line text-subtle',
+                            r.status === 'running' && 'animate-pulse border-accent/60 text-accent',
+                            r.status === 'text' && 'border-ok/30 bg-ok/10 text-ok',
+                            r.status === 'ocr' && 'border-accent/30 bg-accent/10 text-accent',
+                            r.status === 'error' && 'border-err/40 bg-err/10 text-err',
+                          )}
+                        >
+                          {r.n}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <textarea className="textarea min-h-[240px] flex-1" value={text} onChange={(e) => setText(e.target.value)} placeholder="Recognized text appears here. Editable; Smart Cleanup toggles re-apply to the original result." lang={langs.includes('hin') ? 'hi' : 'en'} />
+                  {meta && (
+                    <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-subtle">
+                      <Badge>{meta.engine === 'native' ? 'native tesseract' : meta.engine === 'text-layer' ? 'PDF text layer' : 'tesseract.js'}</Badge>
+                      {meta.confidence != null && <span>confidence {Math.round(meta.confidence)}%</span>}
+                      <span>{text.length} chars</span>
+                      {meta.note && <span className="text-warn">{meta.note}</span>}
+                    </div>
+                  )}
                 </div>
-              </div>
-              <div className="flex min-h-[300px] flex-col gap-2">
-                {progress && (
-                  <div className="flex flex-col gap-1.5">
-                    <Progress value={progress.p * 100} indeterminate={progress.p <= 0} />
-                    <span className="text-[11.5px] text-subtle first-letter:uppercase">{progress.status}…</span>
-                  </div>
-                )}
-                {chips.length > 0 && (
-                  <div className="flex max-h-20 flex-wrap gap-1 overflow-y-auto">
-                    {chips.map((r) => (
-                      <span
-                        key={r.n}
-                        title={{ queued: 'Waiting', running: 'Working…', text: 'Used the PDF’s own text', ocr: 'Recognized with OCR', error: 'Failed' }[r.status]}
-                        className={cx(
-                          'inline-flex h-5 min-w-7 items-center justify-center rounded-md border px-1 font-mono text-[10.5px] transition-colors duration-300',
-                          r.status === 'queued' && 'border-line text-subtle',
-                          r.status === 'running' && 'animate-pulse border-accent/60 text-accent',
-                          r.status === 'text' && 'border-ok/30 bg-ok/10 text-ok',
-                          r.status === 'ocr' && 'border-accent/30 bg-accent/10 text-accent',
-                          r.status === 'error' && 'border-err/40 bg-err/10 text-err',
-                        )}
-                      >
-                        {r.n}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <textarea className="textarea min-h-[240px] flex-1" value={text} onChange={(e) => setText(e.target.value)} placeholder="Recognized text appears here. Editable; Smart Cleanup toggles re-apply to the original result." lang={langs.includes('hin') ? 'hi' : 'en'} />
-                {meta && (
-                  <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-subtle">
-                    <Badge>{meta.engine === 'native' ? 'native tesseract' : meta.engine === 'text-layer' ? 'PDF text layer' : 'tesseract.js'}</Badge>
-                    {meta.confidence != null && <span>confidence {Math.round(meta.confidence)}%</span>}
-                    <span>{text.length} chars</span>
-                    {meta.note && <span className="text-warn">{meta.note}</span>}
-                  </div>
-                )}
-              </div>
-            </div>
+              }
+            />
           )}
         </div>
-        <aside className="shrink-0 overflow-y-auto border-line bg-[#0c0c0e] p-5 @max-3xl:border-t @3xl:w-[290px] @3xl:border-l">
+        <aside className="shrink-0 border-line bg-sunken p-4 @max-3xl:border-t @3xl:w-[290px] @3xl:overflow-y-auto @3xl:border-l md:p-5">
           <div className="flex flex-col gap-5">
             <Field label="Languages">
               <div className="flex gap-2">
@@ -413,6 +450,22 @@ export default function OcrTool() {
                 <Switch checked={forceOcr} onChange={setForceOcr} label="Always OCR" hint="Ignore the PDF's own text layer" />
               </div>
             )}
+            {src && !src.pdf && (
+              <Field label="Scan enhancement">
+                <Segmented
+                  full
+                  size="sm"
+                  value={enhance}
+                  onChange={setEnhance}
+                  options={[
+                    { value: 'off', label: 'Original' },
+                    { value: 'contrast', label: 'Contrast' },
+                    { value: 'bw', label: 'B&W scan' },
+                  ]}
+                />
+                <span className="text-[11px] text-subtle">Clean black-and-white often helps photos of paper and low-contrast screenshots.</span>
+              </Field>
+            )}
             <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-3">
               <span className="label flex items-center gap-1.5">
                 <Wand2 className="size-3" /> Smart Cleanup
@@ -426,16 +479,7 @@ export default function OcrTool() {
             </Button>
             <div className="grid grid-cols-2 gap-2">
               <CopyButton text={text} label="Copy Text" size="md" />
-              <Button
-                icon={<NotebookPen className="size-3.5" />}
-                disabled={!text}
-                onClick={() => {
-                  sendToScratchpad(text, src ? `OCR · ${stripExt(src.name)}` : undefined);
-                  nav.go('scratch', 'notes');
-                }}
-              >
-                Scratchpad
-              </Button>
+              <CopyButton text={text ? toMarkdown(text) : ''} label="Copy Markdown" size="md" />
               <Button icon={<FileCheck2 className="size-3.5" />} disabled={!results.some((r) => r.status === 'ocr' || r.status === 'text') || busy} loading={building === 'searchable'} onClick={() => void saveSearchable()} title="Original look, with an invisible text layer you can search and select">
                 Searchable PDF
               </Button>
@@ -453,5 +497,55 @@ export default function OcrTool() {
         </aside>
       </div>
     </>
+  );
+}
+
+/** The source image with a drag-to-select crop region (normalized 0–1 coordinates). */
+function CropArea({ url, crop, onCrop, enhance }: { url: string; crop: NormBox | null; onCrop: (b: NormBox | null) => void; enhance: Enhance }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const pos = (e: RPointerEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) };
+  };
+  return (
+    <div
+      ref={ref}
+      data-testid="ocr-crop"
+      className="relative max-h-full max-w-full cursor-crosshair touch-none select-none"
+      onPointerDown={(e) => {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        start.current = pos(e);
+      }}
+      onPointerMove={(e) => {
+        if (!start.current) return;
+        const p = pos(e);
+        const a = start.current;
+        onCrop({ x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.abs(p.x - a.x), h: Math.abs(p.y - a.y) });
+      }}
+      onPointerUp={() => {
+        start.current = null;
+        if (crop && (crop.w < 0.02 || crop.h < 0.02)) onCrop(null);
+      }}
+    >
+      <img
+        src={url}
+        alt=""
+        draggable={false}
+        className="block max-h-[60vh] max-w-full object-contain"
+        style={{ filter: enhance === 'bw' ? 'grayscale(1) contrast(3) brightness(1.1)' : enhance === 'contrast' ? 'grayscale(1) contrast(1.6)' : undefined }}
+      />
+      {crop && (
+        <>
+          <div
+            className="pointer-events-none absolute inset-0 bg-black/45"
+            style={{
+              clipPath: `polygon(0 0,100% 0,100% 100%,0 100%,0 0,${crop.x * 100}% ${crop.y * 100}%,${crop.x * 100}% ${(crop.y + crop.h) * 100}%,${(crop.x + crop.w) * 100}% ${(crop.y + crop.h) * 100}%,${(crop.x + crop.w) * 100}% ${crop.y * 100}%,${crop.x * 100}% ${crop.y * 100}%)`,
+            }}
+          />
+          <div className="pointer-events-none absolute border-2 border-accent" style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.w * 100}%`, height: `${crop.h * 100}%` }} />
+        </>
+      )}
+    </div>
   );
 }

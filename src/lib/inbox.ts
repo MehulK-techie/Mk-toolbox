@@ -12,8 +12,11 @@ export type InboxTarget =
   | 'pdf:images'
   | 'pdf:markdown'
   | 'image:optimize'
-  | 'image:trim'
-  | 'image:qr'
+  | 'image:compress'
+  | 'image:crop'
+  | 'media:trim'
+  | 'qr:logo'
+  | 'qr:scan'
   | 'ocr'
   | 'dev:json'
   | 'dev:convert';

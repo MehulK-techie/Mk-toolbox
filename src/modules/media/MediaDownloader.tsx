@@ -9,6 +9,7 @@ import {
   ClipboardPaste,
   Download,
   Film,
+  Image as ImageIcon,
   FolderOpen,
   Gauge,
   ListVideo,
@@ -20,11 +21,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Badge, Button, CopyButton, cx, IconButton, Progress, Switch, ToolHeader, useToast } from '../../components/ui';
+import { Badge, Button, CopyButton, cx, IconButton, Progress, Switch, useToast } from '../../components/ui';
 import { useIntent } from '../../lib/nav';
 import { INSTALL, installOs, useSystem } from '../../lib/system';
 import { api, getOutputDir, invoke, isTauri, onEvent, pickFolder, revealPath } from '../../lib/tauri';
-import { errMsg, formatBytes, formatDuration, formatSpeed, uid } from '../../lib/format';
+import { errMsg, formatBytes, formatDuration, formatSpeed, toTimestamp, uid } from '../../lib/format';
+import { TrimBar } from './Trimmer';
 
 interface FormatInfo {
   id: string;
@@ -67,7 +69,7 @@ interface ProgressEvent {
   message: string | null;
 }
 
-type Preset = 'best' | 'datasaver' | 'mp3' | 'opus' | 'subs' | 'format';
+type Preset = 'best' | '1080' | 'datasaver' | 'mp3' | 'opus' | 'gif' | 'subs' | 'format';
 
 interface QueueItem extends Partial<ProgressEvent> {
   id: string;
@@ -76,21 +78,24 @@ interface QueueItem extends Partial<ProgressEvent> {
   thumbnail: string | null;
   preset: Preset;
   formatId?: string;
+  section?: [string, string];
   playlist: boolean;
   outputDir: string;
   status: ProgressEvent['status'];
 }
 
 const PRESETS: { id: Exclude<Preset, 'format'>; title: string; sub: string; icon: typeof Film; flags: string }[] = [
-  { id: 'best', title: 'Best Video', sub: 'Up to 4K · MP4', icon: Sparkles, flags: '-f "bv*+ba/b" --merge-output-format mp4' },
-  { id: 'datasaver', title: 'Data Saver', sub: '720p · MP4', icon: Gauge, flags: '-f "bv*[height<=720]+ba/b[height<=720]"' },
-  { id: 'mp3', title: 'Audio MP3', sub: '320 kbps', icon: Music, flags: '-x --audio-format mp3 --audio-quality 320K' },
-  { id: 'opus', title: 'Audio Opus', sub: 'Best quality', icon: Music, flags: '-x --audio-format opus' },
+  { id: 'best', title: 'Best MP4', sub: 'Up to 4K', icon: Sparkles, flags: '-f "bv*+ba/b" --merge-output-format mp4' },
+  { id: '1080', title: '1080p', sub: 'Full HD · MP4', icon: Film, flags: '-f "bv*[height<=1080]+ba/b[height<=1080]"' },
+  { id: 'datasaver', title: '720p', sub: 'Data saver · MP4', icon: Gauge, flags: '-f "bv*[height<=720]+ba/b[height<=720]"' },
+  { id: 'mp3', title: 'MP3 320k', sub: 'Audio only', icon: Music, flags: '-x --audio-format mp3 --audio-quality 320K' },
+  { id: 'opus', title: 'Opus', sub: 'Best audio', icon: Music, flags: '-x --audio-format opus' },
+  { id: 'gif', title: 'GIF', sub: 'Short clip, 480p', icon: ImageIcon, flags: '--recode-video gif' },
   { id: 'subs', title: 'Subtitles', sub: '.srt + transcript .txt', icon: Captions, flags: '--skip-download --write-subs --write-auto-subs --convert-subs srt' },
 ];
 
-const PRESET_LABEL: Record<Preset, string> = { best: 'Best MP4', datasaver: '720p MP4', mp3: 'MP3 320', opus: 'Opus', subs: 'Subtitles', format: 'Custom' };
-const INTENT_PRESET: Record<string, Preset> = { best: 'best', '720': 'datasaver', datasaver: 'datasaver', mp3: 'mp3', opus: 'opus', subs: 'subs' };
+const PRESET_LABEL: Record<Preset, string> = { best: 'Best MP4', '1080': '1080p MP4', datasaver: '720p MP4', mp3: 'MP3 320k', opus: 'Opus', gif: 'GIF', subs: 'Subtitles', format: 'Custom' };
+const INTENT_PRESET: Record<string, Preset> = { best: 'best', '1080': '1080', '720': 'datasaver', datasaver: 'datasaver', mp3: 'mp3', opus: 'opus', gif: 'gif', subs: 'subs' };
 
 const looksLikePlaylist = (url: string) => /[?&]list=/.test(url) || /\/playlist\b/.test(url);
 
@@ -105,6 +110,7 @@ export default function MediaDownloader() {
   const [preset, setPreset] = useState<Preset>('best');
   const [formatId, setFormatId] = useState<string | null>(null);
   const [playlist, setPlaylist] = useState(false);
+  const [clip, setClip] = useState<{ on: boolean; start: number; end: number }>({ on: false, start: 0, end: 0 });
   const [outputDir, setOutputDir] = useState(() => localStorage.getItem('mk.media.dir') || '');
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [showFormats, setShowFormats] = useState(false);
@@ -183,6 +189,7 @@ export default function MediaDownloader() {
           preset,
           formatId: formatId ?? undefined,
           playlist,
+          section: clip.on && !playlist ? [toTimestamp(clip.start, true), toTimestamp(clip.end, true)] : undefined,
           outputDir: dir,
           status: 'starting',
           percent: 0,
@@ -190,7 +197,7 @@ export default function MediaDownloader() {
     setQueue((qs) => [q, ...qs.filter((x) => x.id !== item?.id)]);
     try {
       await invoke('start_download', {
-        req: { id: q.id, url: q.url, preset: q.preset, outputDir: q.outputDir, playlist: q.playlist, formatId: q.formatId ?? null },
+        req: { id: q.id, url: q.url, preset: q.preset, outputDir: q.outputDir, playlist: q.playlist, formatId: q.formatId ?? null, sectionStart: q.section?.[0] ?? null, sectionEnd: q.section?.[1] ?? null },
       });
     } catch (e) {
       setQueue((qs) => qs.map((x) => (x.id === q.id ? { ...x, status: 'error', message: errMsg(e) } : x)));
@@ -208,22 +215,18 @@ export default function MediaDownloader() {
 
   return (
     <>
-      <ToolHeader
-        title="Media Downloader"
-        description="Paste a video, Short or playlist link: pick a preset, and it lands in your Downloads."
-        actions={
-          <>
-            {active > 0 && <Badge tone="accent">{active} active</Badge>}
-            {isTauri && !android && (
-              <Button size="sm" icon={<FolderOpen className="size-3.5" />} disabled={!outputDir} onClick={() => void revealPath(outputDir)}>
-                Open Folder
-              </Button>
-            )}
-          </>
-        }
-      />
-      <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[980px] flex-col gap-5 px-6 py-6">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto">
+        <div className="mx-auto flex max-w-[980px] flex-col gap-5 px-4 py-4 md:px-6 md:py-6">
+          {(active > 0 || (isTauri && !android)) && (
+            <div className="-mb-2 flex items-center justify-end gap-2">
+              {active > 0 && <Badge tone="accent">{active} active</Badge>}
+              {isTauri && !android && (
+                <Button size="sm" variant="ghost" icon={<FolderOpen className="size-3.5" />} disabled={!outputDir} onClick={() => void revealPath(outputDir)}>
+                  Open in Folder
+                </Button>
+              )}
+            </div>
+          )}
           {android && (
             <div className="flex items-start gap-3 rounded-xl border border-line bg-panel p-4">
               <Smartphone className="mt-0.5 size-4 shrink-0 text-accent" />
@@ -251,13 +254,13 @@ export default function MediaDownloader() {
 
           {/* URL bar */}
           <form
-            className="flex gap-2"
+            className="flex flex-wrap gap-2 sm:flex-nowrap"
             onSubmit={(e) => {
               e.preventDefault();
               void inspect();
             }}
           >
-            <div className="relative flex-1">
+            <div className="relative min-w-0 flex-1 basis-full sm:basis-auto">
               <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
               <input
                 ref={inputRef}
@@ -271,10 +274,10 @@ export default function MediaDownloader() {
                 }}
               />
             </div>
-            <Button size="lg" variant="secondary" className="h-12" icon={<ClipboardPaste className="size-4" />} onClick={() => void paste()} disabled={android}>
+            <Button size="lg" variant="secondary" className="h-12 flex-1 sm:flex-none" icon={<ClipboardPaste className="size-4" />} onClick={() => void paste()} disabled={android}>
               Paste
             </Button>
-            <Button size="lg" type="submit" variant="primary" className="h-12" loading={inspecting} disabled={!url.trim() || android}>
+            <Button size="lg" type="submit" variant="primary" className="h-12 flex-1 sm:flex-none" loading={inspecting} disabled={!url.trim() || android}>
               Inspect
             </Button>
           </form>
@@ -283,19 +286,19 @@ export default function MediaDownloader() {
 
           {inspecting && (
             <div className="flex animate-pulse gap-4 rounded-xl border border-line bg-panel p-4">
-              <div className="aspect-video w-56 rounded-lg bg-white/[0.05]" />
+              <div className="aspect-video w-56 rounded-lg bg-ink/[0.05]" />
               <div className="flex flex-1 flex-col gap-2 pt-1">
-                <div className="h-4 w-3/4 rounded bg-white/[0.06]" />
-                <div className="h-3 w-1/3 rounded bg-white/[0.05]" />
+                <div className="h-4 w-3/4 rounded bg-ink/[0.06]" />
+                <div className="h-3 w-1/3 rounded bg-ink/[0.05]" />
               </div>
             </div>
           )}
 
           {info && (
-            <div className="animate-fade-in flex gap-4 rounded-xl border border-line bg-panel p-4">
-              <div className="relative aspect-video w-60 shrink-0 overflow-hidden rounded-lg bg-black">
+            <div className="animate-fade-in flex flex-col gap-4 rounded-xl border border-line bg-panel p-4 sm:flex-row">
+              <div className="relative aspect-video w-full shrink-0 sm:w-60 overflow-hidden rounded-lg bg-black">
                 {info.thumbnail ? <img src={info.thumbnail} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : <Film className="m-auto size-6 text-subtle" />}
-                {info.duration != null && <span className="absolute right-1.5 bottom-1.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px]">{formatDuration(info.duration)}</span>}
+                {info.duration != null && <span className="absolute right-1.5 bottom-1.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] text-white">{formatDuration(info.duration)}</span>}
               </div>
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <div className="selectable line-clamp-2 text-[15px] font-medium leading-snug">{info.title}</div>
@@ -319,7 +322,7 @@ export default function MediaDownloader() {
 
           {!hasInput && queue.length === 0 && (
             <div className="flex flex-col items-center gap-3 py-10 text-center">
-              <div className="flex gap-2">
+              <div className="flex flex-wrap justify-center gap-2">
                 {PRESETS.map((p) => {
                   const Icon = p.icon;
                   return (
@@ -337,7 +340,7 @@ export default function MediaDownloader() {
           {hasInput && (
             <div className="animate-reveal flex flex-col gap-5">
           {/* Presets */}
-          <div className="grid grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-7">
             {PRESETS.map((p) => {
               const Icon = p.icon;
               const sel = preset === p.id;
@@ -352,7 +355,7 @@ export default function MediaDownloader() {
                   title={p.flags}
                   className={cx(
                     'flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left transition-all',
-                    sel ? 'border-accent/60 bg-accent/[0.08] shadow-[0_0_0_3px_rgb(34_211_238/0.12)]' : 'border-line bg-panel hover:-translate-y-0.5 hover:border-line-strong',
+                    sel ? 'border-accent/60 bg-accent/[0.08] shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_14%,transparent)]' : 'border-line bg-panel hover:-translate-y-0.5 hover:border-line-strong',
                   )}
                 >
                   <Icon className={cx('size-4', sel ? 'text-accent' : 'text-muted')} />
@@ -393,7 +396,7 @@ export default function MediaDownloader() {
                             setFormatId(f.id);
                             setPreset('format');
                           }}
-                          className={cx('cursor-default border-t border-line', formatId === f.id ? 'bg-accent/10' : 'hover:bg-white/[0.03]')}
+                          className={cx('cursor-default border-t border-line', formatId === f.id ? 'bg-accent/10' : 'hover:bg-ink/[0.03]')}
                         >
                           <td className="px-4 py-1.5 font-mono text-muted">{f.id}</td>
                           <td className="px-4 py-1.5">{f.kind === 'audio' ? <Badge>audio</Badge> : f.kind === 'video' ? <Badge tone="accent">video</Badge> : <Badge tone="ok">av</Badge>}</td>
@@ -410,8 +413,21 @@ export default function MediaDownloader() {
             </div>
           )}
 
+          {/* Clip range */}
+          {info && !info.isPlaylist && info.duration != null && info.duration > 1 && preset !== 'subs' && (
+            <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel px-4 py-3">
+              <Switch
+                checked={clip.on}
+                onChange={(on) => setClip({ on, start: 0, end: Math.min(info.duration ?? 0, preset === 'gif' ? 8 : info.duration ?? 0) })}
+                label="Download only a clip"
+                hint={preset === 'gif' ? 'Recommended for GIFs: keep it short' : 'Cuts on the server side; only that section is downloaded'}
+              />
+              {clip.on && <TrimBar duration={info.duration} start={clip.start} end={clip.end} onChange={(a, b) => setClip({ on: true, start: a, end: b })} />}
+            </div>
+          )}
+
           {/* Options */}
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-line bg-panel px-4 py-3">
+          <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel px-4 py-3 md:flex-row md:flex-wrap md:items-center md:gap-x-6">
             <Switch checked={playlist} onChange={setPlaylist} label="Playlist mode" hint="Whole playlist, numbered files" />
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <FolderOpen className="size-4 shrink-0 text-subtle" />

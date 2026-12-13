@@ -1,7 +1,7 @@
 // Decode → resize → encode pipeline for the batch image optimizer.
 import type { EncodeJob } from './image.worker';
 
-export type OutFormat = 'webp' | 'avif' | 'jpeg' | 'png';
+export type OutFormat = 'webp' | 'avif' | 'jpeg' | 'png' | 'ico';
 export type ResizeMode = 'none' | 'width' | 'percent';
 
 export interface EncodeSettings {
@@ -65,6 +65,11 @@ export function targetSize(w: number, h: number, s: EncodeSettings): [number, nu
  */
 export async function encodeImage(file: Blob, s: EncodeSettings): Promise<EncodedImage> {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  if (s.format === 'ico') {
+    const bytes = await encodeIco(bmp);
+    bmp.close();
+    return { bytes, width: 256, height: 256, mime: 'image/x-icon' };
+  }
   const [w, h] = targetSize(bmp.width, bmp.height, s);
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -94,7 +99,47 @@ export async function encodeImage(file: Blob, s: EncodeSettings): Promise<Encode
   return { bytes, width: w, height: h, mime };
 }
 
-export const EXT: Record<OutFormat, string> = { webp: 'webp', avif: 'avif', jpeg: 'jpg', png: 'png' };
+export const EXT: Record<OutFormat, string> = { webp: 'webp', avif: 'avif', jpeg: 'jpg', png: 'png', ico: 'ico' };
+
+/**
+ * Multi-resolution Windows icon (16–256 px). Each entry is a PNG, which every
+ * Windows since Vista and every browser accepts; the image is letterboxed to
+ * a square on a transparent background.
+ */
+export async function encodeIco(bmp: ImageBitmap, sizes = [16, 24, 32, 48, 64, 128, 256]): Promise<Uint8Array> {
+  const pngs: Uint8Array[] = [];
+  for (const size of sizes) {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d')!;
+    g.imageSmoothingQuality = 'high';
+    const scale = Math.min(size / bmp.width, size / bmp.height);
+    const w = bmp.width * scale;
+    const h = bmp.height * scale;
+    g.drawImage(bmp, (size - w) / 2, (size - h) / 2, w, h);
+    const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('PNG encode failed'))), 'image/png'));
+    pngs.push(new Uint8Array(await blob.arrayBuffer()));
+  }
+  const headerLen = 6 + 16 * sizes.length;
+  const total = headerLen + pngs.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(total);
+  const dv = new DataView(out.buffer);
+  dv.setUint16(2, 1, true); // type: icon
+  dv.setUint16(4, sizes.length, true);
+  let offset = headerLen;
+  sizes.forEach((size, i) => {
+    const e = 6 + i * 16;
+    out[e] = size >= 256 ? 0 : size;
+    out[e + 1] = size >= 256 ? 0 : size;
+    dv.setUint16(e + 4, 1, true); // planes
+    dv.setUint16(e + 6, 32, true); // bits per pixel
+    dv.setUint32(e + 8, pngs[i].length, true);
+    dv.setUint32(e + 12, offset, true);
+    out.set(pngs[i], offset);
+    offset += pngs[i].length;
+  });
+  return out;
+}
 
 /**
  * Encode a canvas. WebP goes through the bundled libwebp encoder because

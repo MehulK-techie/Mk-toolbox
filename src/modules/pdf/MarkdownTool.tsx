@@ -90,12 +90,12 @@ export default function MarkdownTool() {
           <textarea className="textarea min-h-0 flex-1" spellCheck={false} value={src} onChange={(e) => setSrc(e.target.value)} />
           <Dropzone compact accept=".md,.markdown,.txt,.html,.htm" multiple={false} onFiles={(f) => void loadFile(f[0])} title="Open a .md or .html file" icon={<FileText className="size-4" />} />
         </div>
-        <div className="min-h-0 overflow-y-auto bg-[#0c0c0e] p-6">
+        <div className="min-h-0 overflow-y-auto bg-sunken p-6">
           {/* A "paper" preview; the PDF uses the same structure with print typography. */}
           <div className="md-preview mx-auto max-w-[620px] rounded-lg bg-white px-10 py-9 text-zinc-900 shadow-pop [&_a]:text-cyan-700 [&_blockquote]:text-zinc-500 [&_code]:bg-zinc-100 [&_pre]:border-zinc-200 [&_pre]:bg-zinc-100 [&_td]:border-zinc-200 [&_th]:border-zinc-200" dangerouslySetInnerHTML={{ __html: preview }} />
         </div>
       </div>
-      <aside className="flex w-[260px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-[#0c0c0e] p-5">
+      <aside className="flex w-[260px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-sunken p-5">
         <Field label="File name">
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>

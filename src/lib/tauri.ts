@@ -77,6 +77,7 @@ export function dirName(path: string): string {
   return i > 0 ? path.slice(0, i) : path;
 }
 export function safeFileName(name: string): string {
+  // oxlint-disable-next-line no-control-regex -- control chars are invalid in file names
   return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 180) || 'file';
 }
 
@@ -146,16 +147,35 @@ export async function pickFiles(opts: { multiple?: boolean; filters?: DialogFilt
   return Array.isArray(res) ? res : [res];
 }
 
+/** Listeners told about every successful copyText (the clipboard history). */
+export const copyListeners = new Set<(text: string) => void>();
+
 export async function copyText(text: string): Promise<void> {
+  let done = false;
   if (isTauri) {
     try {
       await writeText(text);
-      return;
+      done = true;
     } catch {
       /* fall through */
     }
   }
-  await navigator.clipboard.writeText(text);
+  if (!done) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      // Older WebViews without the async clipboard API (or no focus): execCommand fallback.
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      if (!ok) throw e;
+    }
+  }
+  copyListeners.forEach((l) => l(text));
 }
 
 export async function openExternal(url: string) {

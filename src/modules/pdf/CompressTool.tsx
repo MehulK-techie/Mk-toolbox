@@ -112,16 +112,16 @@ export default function CompressTool() {
       }
       side={
         <>
-          <Field label="Quality">
+          <Field label="Compression" hint="Low keeps the most quality">
             <Segmented
               full
               size="sm"
               value={preset}
               onChange={setPreset}
               options={[
-                { value: 'high', label: 'High' },
-                { value: 'balanced', label: 'Balanced' },
-                { value: 'max', label: 'Max' },
+                { value: 'high', label: 'Low' },
+                { value: 'balanced', label: 'Medium' },
+                { value: 'max', label: 'High' },
               ]}
             />
             <span className="text-[11.5px] text-subtle">
