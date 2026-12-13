@@ -142,9 +142,9 @@ Every release publishes `latest.json`. To make updates install in-app, sign them
 2. In **Settings → Secrets and variables → Actions**:
    - **Secrets:** `TAURI_SIGNING_PRIVATE_KEY` = the contents of `~/.tauri/mk-toolbox.key`, and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` = its password (leave it out if you set none).
    - **Variables:** `TAURI_UPDATER_PUBKEY` = the contents of `~/.tauri/mk-toolbox.key.pub`. (Or paste it into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`; the public key isn't secret.)
-3. Bump `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push a tag like `v1.2.0`.
+3. Bump `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push a tag like `v1.2.0`. The run's **Updater signing** notice should say "Updater signing enabled". To make a broken key fail the release instead of falling back, add the variable `TAURI_UPDATER_REQUIRE_SIGNED` = `true`.
 
-**Unsigned fallback:** without the secret, the build is unchanged and `latest.json` is published with `"signed": false`. The app still notices the new version, but the banner says **Download from GitHub** and opens the release page instead of installing. If a signed download ever fails to verify or install, the app also falls back to the release page. Builds made before you added the key carry no public key, so users on those builds update manually once.
+**Unsigned fallback:** without the secret, or if the key, its password or the public key don't work together (the release job checks them before building and says why in an **Updater signing** warning on the run), the build still succeeds unsigned and `latest.json` is published with `"signed": false`. The app still notices the new version, but the banner says **Download from GitHub** and opens the release page instead of installing. If a signed download ever fails to verify or install, the app also falls back to the release page. Builds made before you added the key carry no public key, so users on those builds update manually once.
 
 ### Project layout
 

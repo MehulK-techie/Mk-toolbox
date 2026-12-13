@@ -16,8 +16,10 @@
 # app's updater reads from releases/latest/download/latest.json). Set the
 # TAURI_SIGNING_PRIVATE_KEY secret (+ TAURI_SIGNING_PRIVATE_KEY_PASSWORD) and
 # the TAURI_UPDATER_PUBKEY variable to sign updates so they install in-app.
-# Without them latest.json is still published, marked "signed": false, and the
-# app only offers to open the GitHub Release page.
+# Paste the .key / .key.pub file contents exactly (stray newlines are trimmed).
+# Without them, or if they don't work, the build still succeeds: latest.json is
+# published marked "signed": false and the app opens the GitHub Release page.
+# Set the TAURI_UPDATER_REQUIRE_SIGNED variable to "true" to fail instead.
 name: Release
 
 on:
@@ -139,41 +141,30 @@ jobs:
           done
           if [ -z "$APPLE_CERTIFICATE" ]; then echo "::notice::No Apple certificate secret: the macOS app is ad-hoc signed (not notarized)."; fi
 
-      # Updater signing is optional. With the key, the bundler also emits the
-      # signed update artifacts (.app.tar.gz, setup.exe/.msi, .AppImage, .deb,
-      # .rpm + .sig) and the public key is baked into the app so it can verify
-      # them. Without it the build is unchanged and updates fall back to the
-      # GitHub Release page.
+      # Updater signing is optional. scripts/prepare-updater-signing.mjs checks
+      # the key, password and public key BEFORE the build (by signing a probe
+      # file and matching key ids). Only when they all work does it turn on
+      # bundle.createUpdaterArtifacts, bake the public key into the app and
+      # export the cleaned-up key to the build step. A missing or broken key
+      # (e.g. pasted with a leading newline, which failed v1.2.0) becomes a
+      # warning and an unsigned build, unless the TAURI_UPDATER_REQUIRE_SIGNED
+      # repository variable is "true".
       - name: Updater signing (optional)
         shell: bash
         env:
-          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
-          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
-        run: |
-          if [ "$HAS_KEY" != "true" ]; then
-            echo "::notice::No TAURI_SIGNING_PRIVATE_KEY secret: updates are unsigned and the app links to the GitHub Release page."
-            exit 0
-          fi
-          node -e '
-            const fs = require("fs");
-            const p = "src-tauri/tauri.conf.json";
-            const c = JSON.parse(fs.readFileSync(p, "utf8"));
-            const pubkey = (c.plugins.updater.pubkey || process.env.UPDATER_PUBKEY || "").trim();
-            if (!pubkey) {
-              console.error("::error::TAURI_SIGNING_PRIVATE_KEY is set but there is no public key. Add the TAURI_UPDATER_PUBKEY repository variable (or plugins.updater.pubkey in tauri.conf.json).");
-              process.exit(1);
-            }
-            c.plugins.updater.pubkey = pubkey;
-            c.bundle.createUpdaterArtifacts = true;
-            fs.writeFileSync(p, JSON.stringify(c, null, 2));
-          '
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          TAURI_UPDATER_REQUIRE_SIGNED: ${{ vars.TAURI_UPDATER_REQUIRE_SIGNED }}
+        run: node scripts/prepare-updater-signing.mjs
 
+      # The signing key reaches this step only through $GITHUB_ENV, and only
+      # when the step above validated it: passing the raw secret here would
+      # make an unusable key fail the whole build again.
       - name: Build and upload installers
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
@@ -181,9 +172,13 @@ jobs:
           # platform's assets, so parallel jobs can't race on it.
           includeUpdaterJson: false
 
+  # The APK is a bonus: an Android failure must never block the desktop
+  # release, the publish step or latest.json.
   android:
     needs: create-release
     runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 60
     env:
       NDK_VERSION: 27.2.12479018
     steps:
@@ -199,7 +194,12 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      # The action's default package list includes the long-removed "tools"
+      # package, which current sdkmanager rejects ("Failed to find package
+      # 'tools'"), so ask only for platform-tools; the NDK is installed below.
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install the Android NDK
         run: |
@@ -268,8 +268,11 @@ jobs:
               headers: { 'content-type': 'application/vnd.android.package-archive' },
             });
 
+  # Waits for Android (so the APK is attached when it builds) but only
+  # requires the desktop builds to have succeeded.
   publish:
     needs: [create-release, desktop, android]
+    if: ${{ !cancelled() && needs.create-release.result == 'success' && needs.desktop.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

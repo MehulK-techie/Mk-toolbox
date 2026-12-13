@@ -2381,7 +2381,7 @@ dependencies = [
 
 [[package]]
 name = "mk-toolbox"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "dirs 6.0.0",
  "reqwest 0.12.28",
