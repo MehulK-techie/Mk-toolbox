@@ -160,7 +160,7 @@ async function digest(alg: string, data: BufferSource) {
 }
 
 function Encoders() {
-  const intent = useIntent('dev');
+  const intent = useIntent('dev', 'regex');
   const [op, setOp] = useState<Op>('b64');
   const [dir, setDir] = useState<'encode' | 'decode'>('encode');
   const [input, setInput] = useState('Hello, MK Toolbox! नमस्ते 👋');
@@ -170,7 +170,11 @@ function Encoders() {
   useEffect(() => {
     const o = intent?.data.op;
     if (o === 'b64' || o === 'url' || o === 'hash') setOp(o);
-  }, [intent?.seq, intent?.data.op]);
+    if (intent?.data.text) {
+      setInput(intent.data.text);
+      if (o === 'b64' || o === 'url') setDir('decode');
+    }
+  }, [intent?.seq]);
 
   const out = useMemo(() => {
     if (op === 'hash') return { text: '' };

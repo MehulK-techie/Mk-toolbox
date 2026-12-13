@@ -1,0 +1,262 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowUpCircle, Check, Info, CheckCircle2, ClipboardList, Copy, ExternalLink, Keyboard, Monitor, Moon, Palette, RefreshCw, Send, Sun, Terminal } from 'lucide-react';
+import { Badge, Button, cx, IconButton, Progress, Segmented, Spinner, Switch, ToolHeader, useToast } from '../../components/ui';
+import { clipboardStore, useClipboardState } from '../../lib/clipboard';
+import { useIntent } from '../../lib/nav';
+import { INSTALL, installOs, useSystem } from '../../lib/system';
+import { setThemePref, useThemePref, type ThemePref } from '../../lib/theme';
+import { useUpdates } from '../../lib/updates';
+import { RELEASES_URL } from '../../lib/updater';
+import { api, copyText, isTauri, openExternal } from '../../lib/tauri';
+import { errMsg } from '../../lib/format';
+import { isAndroid, kbdLabel, shortcut } from '../../lib/platform';
+
+function Section({ id, icon, title, children, desc }: { id: string; icon: ReactNode; title: string; desc?: string; children: ReactNode }) {
+  return (
+    <section id={`settings-${id}`} className="card scroll-mt-4 p-4 md:p-5">
+      <div className="mb-4 flex items-start gap-3">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">{icon}</span>
+        <div className="min-w-0">
+          <h2 className="text-[14px] font-semibold">{title}</h2>
+          {desc && <p className="text-[12px] text-subtle">{desc}</p>}
+        </div>
+      </div>
+      <div className="flex flex-col gap-4">{children}</div>
+    </section>
+  );
+}
+
+export default function Settings() {
+  const intent = useIntent('settings');
+  const scroller = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const s = intent?.data.section;
+    if (s) requestAnimationFrame(() => document.getElementById(`settings-${s}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }, [intent?.seq, intent?.data.section]);
+
+  return (
+    <>
+      <ToolHeader title="Settings" description="Appearance, updates, clipboard privacy and system tools." />
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-5 md:px-6">
+          <Appearance />
+          <Updates />
+          <ClipboardPrefs />
+          {!isAndroid && <SystemTools />}
+          {!isAndroid && <Shortcuts />}
+          <About />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Appearance() {
+  const pref = useThemePref();
+  return (
+    <Section id="theme" icon={<Palette className="size-4" />} title="Appearance" desc="Dark-first obsidian theme, a crisp light theme, or follow your system.">
+      <Segmented<ThemePref>
+        full
+        value={pref}
+        onChange={setThemePref}
+        options={[
+          { value: 'light', label: 'Light', icon: <Sun className="size-3.5" /> },
+          { value: 'dark', label: 'Dark', icon: <Moon className="size-3.5" /> },
+          { value: 'system', label: 'System', icon: <Monitor className="size-3.5" /> },
+        ]}
+      />
+    </Section>
+  );
+}
+
+function Updates() {
+  const { supported, state, check, apply } = useUpdates();
+  const checking = state.kind === 'checking';
+  return (
+    <Section id="updates" icon={<ArrowUpCircle className="size-4" />} title="Updates" desc={`You're on MK Toolbox v${__APP_VERSION__}.`}>
+      {!supported ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-muted">
+          <span>{isAndroid ? 'Android updates ship as a new APK on GitHub Releases.' : 'In-app updates work in the desktop app.'}</span>
+          <Button size="sm" icon={<ExternalLink className="size-3.5" />} onClick={() => void openExternal(`${RELEASES_URL}/latest`)}>
+            Open releases
+          </Button>
+        </div>
+      ) : state.kind === 'available' || state.kind === 'installing' ? (
+        <div className="flex flex-col gap-3 rounded-xl border border-accent/25 bg-accent/[0.07] p-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="accent">New</Badge>
+            <span className="text-[13px] font-medium">Version {state.update.version} is available</span>
+          </div>
+          {state.update.notes && <p className="selectable line-clamp-4 text-[12px] whitespace-pre-line text-muted">{state.update.notes}</p>}
+          {state.kind === 'installing' ? (
+            <div className="flex flex-col gap-1.5">
+              <Progress value={(state.progress ?? 0) * 100} indeterminate={state.progress === null} />
+              <span className="text-[11.5px] text-subtle">Downloading and verifying… the app restarts when it's done.</span>
+            </div>
+          ) : (
+            <Button variant="primary" className="self-start" icon={<ArrowUpCircle className="size-4" />} onClick={() => void apply()}>
+              {state.update.signed ? 'Install & Restart' : 'Download from GitHub'}
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button data-testid="check-updates" icon={checking ? <Spinner className="size-3.5" /> : <RefreshCw className="size-3.5" />} disabled={checking} onClick={() => void check(true)}>
+            {checking ? 'Checking…' : 'Check for Updates'}
+          </Button>
+          {state.kind === 'latest' && (
+            <span className="flex items-center gap-1.5 text-[12.5px] text-ok">
+              <CheckCircle2 className="size-4" /> You're up to date
+            </span>
+          )}
+          {state.kind === 'error' && <span className="text-[12px] text-warn">Couldn't check: {state.message}</span>}
+        </div>
+      )}
+      {supported && <p className="text-[11.5px] text-subtle">Checks run quietly in the background every few hours. Updates are verified with a signature before installing.</p>}
+    </Section>
+  );
+}
+
+function ClipboardPrefs() {
+  const { paused, persist, items } = useClipboardState();
+  return (
+    <Section id="clipboard" icon={<ClipboardList className="size-4" />} title="Clipboard" desc="History is stored only on this device and never synced or uploaded.">
+      <Switch checked={!paused} onChange={(v) => clipboardStore.setPaused(!v)} label="Track clipboard" hint="Pause to stop recording what you copy (passwords, private notes…)" />
+      <Switch checked={persist} onChange={(v) => clipboardStore.setPersist(v)} label="Keep history after restart" hint="Off: history is forgotten when you close the app" />
+      <div className="flex items-center gap-3">
+        <Button size="sm" variant="danger" disabled={!items.some((i) => !i.pinned)} onClick={() => clipboardStore.clear()}>
+          Clear history
+        </Button>
+        <span className="text-[11.5px] text-subtle">{items.length} items · pinned items are kept</span>
+      </div>
+    </Section>
+  );
+}
+
+function SystemTools() {
+  const { report, loading, refresh } = useSystem();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const os = installOs(report?.os);
+  return (
+    <Section id="system" icon={<Terminal className="size-4" />} title="System tools" desc="Media Studio uses yt-dlp and ffmpeg; OCR can use a native Tesseract when installed.">
+      <div className="flex items-center justify-between">
+        <span className="text-[12px] text-subtle">Bundled sidecars first, then your PATH</span>
+        <IconButton label="Re-detect" onClick={() => void refresh()}>
+          <RefreshCw className={cx('size-3.5', loading && 'animate-spin')} />
+        </IconButton>
+      </div>
+      <div className="flex flex-col divide-y divide-line overflow-hidden rounded-xl border border-line">
+        {!report && (
+          <div className="flex items-center gap-2 px-3 py-3 text-[12px] text-subtle">
+            <Spinner className="size-3.5" /> Detecting…
+          </div>
+        )}
+        {report?.binaries.map((b) => (
+          <div key={b.name} className="flex flex-col gap-2 px-3 py-3">
+            <div className="flex items-center gap-2">
+              <span className={cx('size-2 rounded-full', b.found ? 'bg-ok' : 'bg-err')} />
+              <span className="font-mono text-[12.5px]">{b.name}</span>
+              {b.source === 'bundled' && <Badge tone="accent">bundled</Badge>}
+              <Badge tone={b.found ? 'ok' : 'err'} className="ml-auto max-w-[50%] truncate">
+                {b.found ? b.version?.replace(/^(ffmpeg version|tesseract)\s*/i, '').split(' ')[0] || 'found' : 'missing'}
+              </Badge>
+            </div>
+            {!b.found && isTauri && (
+              <>
+                <InstallCmd cmd={INSTALL[b.name][os]} />
+                {INSTALL[b.name].note && <div className="text-[11px] text-subtle">{INSTALL[b.name].note}</div>}
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          icon={<Send className="size-3.5" />}
+          loading={busy}
+          onClick={async () => {
+            if (!isTauri) return toast.error('LocalSend can only be launched from the desktop app');
+            setBusy(true);
+            try {
+              await api.launchLocalSend();
+              toast.ok('LocalSend launched');
+            } catch (e) {
+              toast.error(`${errMsg(e).split('.')[0]}. Install with: ${INSTALL.localsend[os]}`);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Launch LocalSend
+        </Button>
+        <span className="text-[11.5px] text-subtle">Send files to your phone over Wi-Fi.</span>
+      </div>
+    </Section>
+  );
+}
+
+function InstallCmd({ cmd }: { cmd: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        await copyText(cmd);
+        setDone(true);
+        setTimeout(() => setDone(false), 1300);
+      }}
+      title="Click to copy"
+      className="group flex items-center gap-2 rounded-lg border border-line-strong bg-bg px-2.5 py-1.5 text-left font-mono text-[11px] hover:border-accent/50"
+    >
+      <span className="text-subtle">$</span>
+      <span className="selectable min-w-0 flex-1 truncate">{cmd}</span>
+      {done ? <Check className="size-3.5 shrink-0 text-ok" /> : <Copy className="size-3.5 shrink-0 opacity-50 group-hover:opacity-100" />}
+    </button>
+  );
+}
+
+const SHORTCUTS: [string, string][] = [
+  ['Command palette', kbdLabel('K')],
+  ['Clipboard history', shortcut('V', 'shift')],
+  ['Collapse sidebar', kbdLabel('B')],
+  ['Home', kbdLabel('0')],
+  ['PDF · QR · Images · OCR · Media', `${kbdLabel('1')} – ${kbdLabel('5')}`],
+  ['Dev Knife · Clipboard · Whiteboard · API', `${kbdLabel('6')} – ${kbdLabel('9')}`],
+  ['Settings', kbdLabel(',')],
+  ['Paste screenshot or link on Home / OCR', kbdLabel('V')],
+];
+
+function Shortcuts() {
+  return (
+    <Section id="shortcuts" icon={<Keyboard className="size-4" />} title="Keyboard shortcuts">
+      <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+        {SHORTCUTS.map(([label, keys]) => (
+          <div key={label} className="flex items-center justify-between gap-3 text-[12.5px]">
+            <span className="text-muted">{label}</span>
+            <span className="kbd shrink-0">{keys}</span>
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+function About() {
+  return (
+    <Section id="about" icon={<Info className="size-4" />} title="About">
+      <p className="text-[12.5px] text-muted">
+        MK Toolbox is an offline-first utility suite for students and developers. PDF, QR, image, OCR and developer tools run entirely on this device.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" icon={<ExternalLink className="size-3.5" />} onClick={() => void openExternal('https://github.com/MehulK-techie/Mk-toolbox')}>
+          Source on GitHub
+        </Button>
+        <Button size="sm" variant="ghost" icon={<ExternalLink className="size-3.5" />} onClick={() => void openExternal(RELEASES_URL)}>
+          Release notes
+        </Button>
+      </div>
+    </Section>
+  );
+}

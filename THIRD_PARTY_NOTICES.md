@@ -36,8 +36,7 @@ against them.
 | [Excalidraw](https://github.com/excalidraw/excalidraw) | MIT | Whiteboard |
 | [pdf-lib](https://github.com/Hopding/pdf-lib) (`@cantoo/pdf-lib` fork) | MIT | Creating and editing PDFs |
 | [fontkit](https://github.com/foliojs/fontkit) (`@cantoo/fontkit` fork) | MIT | Embedding fonts in generated PDFs |
-| [KaTeX](https://github.com/KaTeX/KaTeX) | MIT | Live math preview (Scratchpad, Math Studio) |
-| [MathJax](https://github.com/mathjax/MathJax-src) (`mathjax-full`) | Apache-2.0 | Math → SVG / PNG export, math in exported PDFs |
+| [Mermaid](https://github.com/mermaid-js/mermaid) and [KaTeX](https://github.com/KaTeX/KaTeX) (via Excalidraw's Mermaid import) | MIT | Mermaid diagrams on the Whiteboard |
 | [jSquash](https://github.com/jamsinclair/jSquash) (`@jsquash/webp`, `@jsquash/avif`) | Apache-2.0 (codecs: libwebp BSD-3-Clause, libavif BSD-2-Clause, libaom BSD-2-Clause) | WebP / AVIF encoding |
 | [node-qrcode](https://github.com/soldair/node-qrcode) | MIT | QR code generation |
 | [jsQR](https://github.com/cozmo/jsQR) | Apache-2.0 | QR code scanning |
@@ -47,6 +46,7 @@ against them.
 | [yaml](https://github.com/eemeli/yaml) | ISC | YAML conversion |
 | [Papa Parse](https://github.com/mholt/PapaParse) | MIT | CSV conversion |
 | [Lucide](https://github.com/lucide-icons/lucide) (`lucide-react`) | ISC | Icons |
+| [Fontsource](https://github.com/fontsource/fontsource) packages | MIT (packaging) | Bundling the UI fonts offline |
 | [React](https://github.com/facebook/react) | MIT | UI |
 | [Tauri](https://github.com/tauri-apps/tauri) and its plugins | MIT or Apache-2.0 | Desktop / Android shell |
 | [reqwest](https://github.com/seanmonstar/reqwest), [tokio](https://github.com/tokio-rs/tokio), [serde](https://github.com/serde-rs/serde), [rustls](https://github.com/rustls/rustls) and other Rust crates | MIT and/or Apache-2.0 (ring: ISC-style + OpenSSL) | Rust backend |
@@ -58,7 +58,8 @@ against them.
 | Liberation Sans (shipped with PDF.js) | SIL OFL 1.1 | Text in Markdown → PDF output |
 | Excalifont, Virgil, Nunito, Lilita One, Assistant, Cascadia Code, Liberation Sans | SIL OFL 1.1 | Whiteboard |
 | Comic Shanns | MIT | Whiteboard |
-| KaTeX fonts (KaTeX_Main, KaTeX_Math, …) | SIL OFL 1.1 (KaTeX package: MIT) | Math preview |
+| Inter (variable) | SIL OFL 1.1 | App interface |
+| JetBrains Mono (variable) | SIL OFL 1.1 | Code, numbers and shortcuts |
 
 The full license texts are in each package under `node_modules/` (and in the
 crate sources for Rust dependencies). PDF.js's font licenses are in

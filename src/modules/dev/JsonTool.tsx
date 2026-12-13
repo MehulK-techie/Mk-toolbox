@@ -9,12 +9,17 @@ import { formatBytes } from '../../lib/format';
 const SAMPLE = '{"name":"MK Toolbox","version":"1.0.0","modules":["pdf","media","image","ocr","dev","notes"],"offline":true}';
 
 export default function JsonTool() {
-  const intent = useIntent('dev');
+  const intent = useIntent('dev', 'json');
   const [mode, setMode] = useState<'format' | 'diff'>('format');
   const [incoming, setIncoming] = useState<{ seq: number; text: string } | null>(null);
   useEffect(() => {
     if (intent?.data.mode === 'diff') setMode('diff');
-  }, [intent?.seq, intent?.data.mode]);
+    const text = intent?.data.text;
+    if (text) {
+      setMode('format');
+      setIncoming((p) => ({ seq: (p?.seq ?? 0) + 1, text }));
+    }
+  }, [intent?.seq]);
   useInbox('dev:json', (files) => {
     void files[0].text().then((text) => {
       setMode('format');

@@ -5,12 +5,24 @@ import '@excalidraw/excalidraw/index.css';
 import { CheckCircle2, FileImage, FileCode2, FolderOpen, Loader2 } from 'lucide-react';
 import { Button, IconButton, Spinner, ToolHeader, useToast } from '../../components/ui';
 import { useNav } from '../../lib/nav';
+import { useResolvedTheme } from '../../lib/theme';
 import { api, isTauri, revealPath, saveBytes } from '../../lib/tauri';
 import { errMsg } from '../../lib/format';
 
 // Hand-drawn fonts are copied into public/excalidraw by scripts/copy-assets.mjs
 // so the board renders identically offline (the default is a CDN).
 (window as unknown as { EXCALIDRAW_ASSET_PATH: string }).EXCALIDRAW_ASSET_PATH = `${window.location.origin}/excalidraw/`;
+
+// Excalidraw listens for `unload`, which Chromium now blocks by permissions
+// policy (logging a console error each time). `pagehide` fires in the same
+// situations, so route those listeners there instead.
+const fromUnload = (type: string) => (type === 'unload' ? 'pagehide' : type);
+const addListener = window.addEventListener.bind(window);
+const removeListener = window.removeEventListener.bind(window);
+window.addEventListener = ((type: string, ...rest: [EventListenerOrEventListenerObject, (boolean | AddEventListenerOptions)?]) =>
+  addListener(fromUnload(type), ...rest)) as typeof window.addEventListener;
+window.removeEventListener = ((type: string, ...rest: [EventListenerOrEventListenerObject, (boolean | EventListenerOptions)?]) =>
+  removeListener(fromUnload(type), ...rest)) as typeof window.removeEventListener;
 
 const FILE = 'canvas.excalidraw';
 const LOCAL_KEY = 'mk.canvas';
@@ -19,13 +31,14 @@ type Elements = Parameters<typeof serializeAsJSON>[0];
 
 async function loadScene(): Promise<ExcalidrawInitialDataState | null> {
   const raw = isTauri ? await api.storeRead(FILE) : localStorage.getItem(LOCAL_KEY);
-  // Dark theme renders the canvas through an invert filter: white shows as near-black.
-  if (!raw) return { appState: { theme: 'dark', viewBackgroundColor: '#ffffff' } };
+  // The dark theme renders the canvas through an invert filter: white shows as near-black.
+  if (!raw) return { appState: { viewBackgroundColor: '#ffffff' } };
   const data = JSON.parse(raw) as ExcalidrawInitialDataState;
-  return { ...data, appState: { ...data.appState, theme: 'dark' }, scrollToContent: true };
+  return { ...data, scrollToContent: true };
 }
 
 export default function Whiteboard() {
+  const theme = useResolvedTheme();
   const nav = useNav();
   const toast = useToast();
   const [excal, setExcal] = useState<ExcalidrawImperativeAPI | null>(null);
@@ -136,7 +149,7 @@ export default function Whiteboard() {
           </>
         }
       />
-      <div ref={box} className="relative min-h-0 flex-1 [&_.excalidraw]:[--color-primary:#22d3ee] [&_.excalidraw.theme--dark]:[--color-primary:#22d3ee]">
+      <div ref={box} className="relative min-h-0 flex-1 [&_.excalidraw]:[--color-primary:#818cf8] [&_.excalidraw.theme--dark]:[--color-primary:#818cf8]">
         {!excal && (
           <div className="absolute inset-0 z-10 flex items-center justify-center">
             <Spinner />
@@ -145,7 +158,7 @@ export default function Whiteboard() {
         <Excalidraw
           excalidrawAPI={setExcal}
           initialData={initial}
-          theme="dark"
+          theme={theme}
           name="MK Toolbox whiteboard"
           UIOptions={{ canvasActions: { toggleTheme: false, loadScene: true, saveToActiveFile: false, export: { saveFileToDisk: true } } }}
           onChange={(elements, appState, files) => {

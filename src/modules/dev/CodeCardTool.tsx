@@ -221,7 +221,7 @@ export default function CodeCardTool() {
         </div>
         <textarea className="textarea min-h-[180px] flex-1" spellCheck={false} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Paste your code" />
       </div>
-      <aside className="flex w-[280px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-[#0c0c0e] p-5">
+      <aside className="flex w-[280px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-sunken p-5">
         <Field label="Language">
           <Select value={lang} onChange={setLang} options={[{ value: 'auto', label: 'Auto-detect' }, ...HL_LANGUAGES.map((l) => ({ value: l, label: l }))]} />
         </Field>

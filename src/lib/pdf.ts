@@ -24,7 +24,7 @@ export function isPdf(file: File) {
   return file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 }
 export function isImage(file: File) {
-  return /^image\//.test(file.type) || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name);
+  return file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name);
 }
 
 /** Open with pdf.js. A copy is passed because pdf.js detaches the buffer. */

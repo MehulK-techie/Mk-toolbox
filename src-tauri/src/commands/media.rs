@@ -164,12 +164,15 @@ pub async fn inspect_url(url: String) -> Result<MediaInfo, String> {
 pub struct DownloadRequest {
     id: String,
     url: String,
-    /// "best" | "datasaver" | "mp3" | "opus" | "subs" | "format"
+    /// "best" | "1080" | "datasaver" | "mp3" | "opus" | "gif" | "subs" | "format"
     preset: String,
     output_dir: String,
     playlist: bool,
     /// Explicit format id from the inspector (preset "format").
     format_id: Option<String>,
+    /// Optional clip range ("HH:MM:SS" or seconds): only this section is downloaded.
+    section_start: Option<String>,
+    section_end: Option<String>,
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -199,11 +202,36 @@ fn num(s: &str) -> Option<f64> {
     }
 }
 
+/// `--download-sections` value for an optional start/end, validated as timestamps.
+fn section_arg(start: Option<&str>, end: Option<&str>) -> Result<Option<String>, String> {
+    let parse = |t: Option<&str>| -> Result<Option<f64>, String> {
+        match t.map(str::trim).filter(|t| !t.is_empty()) {
+            None => Ok(None),
+            Some(t) => crate::commands::ffmpeg::parse_timestamp(t).map(Some).ok_or_else(|| format!("Invalid time: {t}")),
+        }
+    };
+    let (s, e) = (parse(start)?, parse(end)?);
+    if s.is_none() && e.is_none() {
+        return Ok(None);
+    }
+    let s = s.unwrap_or(0.0);
+    if let Some(e) = e {
+        if e <= s {
+            return Err("End time must be after start time".into());
+        }
+        return Ok(Some(format!("*{s:.2}-{e:.2}")));
+    }
+    Ok(Some(format!("*{s:.2}-inf")))
+}
+
 fn preset_args(req: &DownloadRequest) -> Result<Vec<String>, String> {
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     Ok(match req.preset.as_str() {
         "best" => v(&["-f", "bv*+ba/b", "--merge-output-format", "mp4"]),
+        "1080" => v(&["-f", "bv*[height<=1080]+ba/b[height<=1080]", "--merge-output-format", "mp4"]),
         "datasaver" => v(&["-f", "bv*[height<=720]+ba/b[height<=720]", "--merge-output-format", "mp4"]),
+        // Small video stream re-encoded to an animated GIF by yt-dlp's ffmpeg postprocessor.
+        "gif" => v(&["-f", "bv*[height<=480]/b[height<=480]/bv*/b", "--recode-video", "gif"]),
         "mp3" => v(&["-x", "--audio-format", "mp3", "--audio-quality", "320K"]),
         "opus" => v(&["-x", "--audio-format", "opus", "--audio-quality", "0"]),
         // Subtitles only (uploaded, else auto-generated), converted to .srt;
@@ -277,6 +305,9 @@ pub async fn start_download(app: AppHandle, jobs: State<'_, Jobs>, req: Download
         args.push(ff.to_string_lossy().into_owned());
     }
     args.extend(preset_args(&req)?);
+    if let Some(section) = section_arg(req.section_start.as_deref(), req.section_end.as_deref())? {
+        args.extend(["--download-sections".into(), section, "--force-keyframes-at-cuts".into()]);
+    }
     args.push("--".into());
     args.push(url);
 

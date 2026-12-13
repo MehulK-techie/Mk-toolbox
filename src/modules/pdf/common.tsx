@@ -126,7 +126,7 @@ export function FileCard({ name, size, pages, onClear, extra }: { name: string; 
         </div>
       </div>
       {extra}
-      <button type="button" onClick={onClear} title="Remove" className="rounded-md p-1 text-subtle hover:bg-white/[0.06] hover:text-fg">
+      <button type="button" onClick={onClear} title="Remove" className="rounded-md p-1 text-subtle hover:bg-ink/[0.06] hover:text-fg">
         <X className="size-4" />
       </button>
     </div>
@@ -186,7 +186,7 @@ export function ToolLayout({ main, side, ready = true }: { main: ReactNode; side
   if (!ready)
     return (
       <div className="flex min-h-0 flex-1 overflow-y-auto">
-        <div className="m-auto w-full max-w-2xl p-6">{main}</div>
+        <div className="m-auto w-full max-w-2xl p-4 md:p-6">{main}</div>
       </div>
     );
   // Container query: on narrow windows (small laptops, split screen) the
@@ -194,8 +194,8 @@ export function ToolLayout({ main, side, ready = true }: { main: ReactNode; side
   return (
     <div className="@container flex min-h-0 flex-1">
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @2xl:flex-row @2xl:overflow-hidden">
-        <div className="animate-fade-in min-w-0 flex-1 p-6 @2xl:overflow-y-auto">{main}</div>
-        <aside className="animate-slide-in shrink-0 border-line bg-[#0c0c0e] p-5 @max-2xl:border-t @2xl:w-[300px] @2xl:overflow-y-auto @2xl:border-l">
+        <div className="animate-fade-in min-w-0 flex-1 p-4 md:p-6 @2xl:overflow-y-auto">{main}</div>
+        <aside className="animate-slide-in shrink-0 border-line bg-sunken p-4 md:p-5 @max-2xl:border-t @2xl:w-[300px] @2xl:overflow-y-auto @2xl:border-l">
           <div className="flex flex-col gap-5">{side}</div>
         </aside>
       </div>
@@ -213,7 +213,9 @@ export function usePagePreview(pdf: LoadedPdf | null, pageNo: number, maxW: numb
     (async () => {
       const page = await pdf.doc.getPage(pageNo);
       const base = page.getViewport({ scale: 1 });
-      const scale = Math.min(maxW / base.width, 760 / base.height);
+      // Never wider than the viewport (phones): the page preview must not scroll sideways.
+      const fit = Math.min(maxW, Math.max(240, window.innerWidth - 40));
+      const scale = Math.min(fit / base.width, 760 / base.height);
       const canvas = await renderPage(page, scale * 2);
       const viewport = page.getViewport({ scale });
       if (!cancelled) setView({ url: canvas.toDataURL('image/jpeg', 0.88), w: viewport.width, h: viewport.height, viewport });
@@ -229,13 +231,13 @@ export function usePagePreview(pdf: LoadedPdf | null, pageNo: number, maxW: numb
 export function PageNav({ page, count, onChange }: { page: number; count: number; onChange: (n: number) => void }) {
   return (
     <div className="flex items-center gap-1">
-      <button type="button" className="rounded-md p-1 text-muted hover:bg-white/5 hover:text-fg disabled:opacity-30" disabled={page <= 1} onClick={() => onChange(page - 1)}>
+      <button type="button" className="rounded-md p-1 text-muted hover:bg-ink/5 hover:text-fg disabled:opacity-30" disabled={page <= 1} onClick={() => onChange(page - 1)}>
         <ChevronLeft className="size-4" />
       </button>
       <span className="min-w-16 text-center font-mono text-[12px] text-muted">
         {page} / {count}
       </span>
-      <button type="button" className="rounded-md p-1 text-muted hover:bg-white/5 hover:text-fg disabled:opacity-30" disabled={page >= count} onClick={() => onChange(page + 1)}>
+      <button type="button" className="rounded-md p-1 text-muted hover:bg-ink/5 hover:text-fg disabled:opacity-30" disabled={page >= count} onClick={() => onChange(page + 1)}>
         <ChevronRight className="size-4" />
       </button>
     </div>

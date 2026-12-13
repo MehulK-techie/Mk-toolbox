@@ -57,9 +57,31 @@ export default function SignTool() {
 
 // -------------------------------------------------------------- watermark
 
+/** Load a watermark image; anything that isn't PNG/JPEG is re-encoded as PNG. */
+async function loadMark(f: File): Promise<{ bytes: Uint8Array; png: boolean; img: HTMLImageElement; aspect: number }> {
+  const url = URL.createObjectURL(f);
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  let bytes: Uint8Array = new Uint8Array(await f.arrayBuffer());
+  let png = f.type === 'image/png';
+  if (!png && f.type !== 'image/jpeg') {
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    c.getContext('2d')!.drawImage(img, 0, 0);
+    bytes = await canvasToBytes(c, 'image/png');
+    png = true;
+  }
+  return { bytes, png, img, aspect: img.naturalWidth / Math.max(1, img.naturalHeight) };
+}
+
 function Watermark({ state }: { state: ReturnType<typeof usePdfFile> }) {
   const toast = useToast();
+  const [kind, setKind] = useState<'text' | 'image'>('text');
   const [text, setText] = useState('CONFIDENTIAL');
+  const [mark, setMark] = useState<{ bytes: Uint8Array; png: boolean; img: HTMLImageElement; aspect: number } | null>(null);
+  const [imgWidth, setImgWidth] = useState(40);
   const [size, setSize] = useState(64);
   const [opacity, setOpacity] = useState(22);
   const [angle, setAngle] = useState<'45' | '0' | '-45'>('45');
@@ -84,6 +106,24 @@ function Watermark({ state }: { state: ReturnType<typeof usePdfFile> }) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, view.w, view.h);
     const s = view.viewport.scale;
+    if (kind === 'image') {
+      if (!mark) return;
+      const w = (view.w * imgWidth) / 100;
+      const h = w / mark.aspect;
+      g.globalAlpha = opacity / 100;
+      const drawImg = (x: number, y: number) => {
+        g.save();
+        g.translate(x, y);
+        g.rotate((-Number(angle) * Math.PI) / 180);
+        g.drawImage(mark.img, -w / 2, -h / 2, w, h);
+        g.restore();
+      };
+      if (tiled) {
+        const step = Math.max(w, h) * 1.4;
+        for (let y = step / 2; y < view.h + step; y += step) for (let x = step / 2; x < view.w + step; x += step) drawImg(x, y);
+      } else drawImg(view.w / 2, view.h / 2);
+      return;
+    }
     g.font = `bold ${size * s}px Helvetica, Arial, sans-serif`;
     g.fillStyle = color;
     g.globalAlpha = opacity / 100;
@@ -100,13 +140,38 @@ function Watermark({ state }: { state: ReturnType<typeof usePdfFile> }) {
       const step = Math.max(size * 2.2, g.measureText(text).width / s + size) * s;
       for (let y = step / 2; y < view.h + step; y += step * 0.75) for (let x = (y / step) % 2 ? step / 2 : 0; x < view.w + step; x += step) draw(x, y);
     } else draw(view.w / 2, view.h / 2);
-  }, [view, text, size, opacity, angle, color, tiled]);
+  }, [view, text, size, opacity, angle, color, tiled, kind, mark, imgWidth]);
 
   const apply = async () => {
-    if (!pdf || !text.trim()) return;
+    if (!pdf || (kind === 'text' ? !text.trim() : !mark)) return;
     setBusy(true);
     try {
       const doc = await loadPdfLib(pdf.bytes, { password: pdf.password });
+      if (kind === 'image' && mark) {
+        const image = mark.png ? await doc.embedPng(mark.bytes) : await doc.embedJpg(mark.bytes);
+        const targets = pages === 'all' ? doc.getPageIndices() : parseRanges(range, doc.getPageCount()).flat();
+        for (const i of targets) {
+          const page = doc.getPage(i);
+          const box = page.getCropBox();
+          const theta = Number(angle) + page.getRotation().angle;
+          const rad = (theta * Math.PI) / 180;
+          const w = (box.width * imgWidth) / 100;
+          const h = w / mark.aspect;
+          const stamp = (cx: number, cy: number) => {
+            const x = cx - ((w / 2) * Math.cos(rad) - (h / 2) * Math.sin(rad));
+            const y = cy - ((w / 2) * Math.sin(rad) + (h / 2) * Math.cos(rad));
+            page.drawImage(image, { x, y, width: w, height: h, opacity: opacity / 100, rotate: degrees(theta) });
+          };
+          if (tiled) {
+            const step = Math.max(w, h) * 1.4;
+            for (let y = box.y + step / 2; y < box.y + box.height + step; y += step) for (let x = box.x + step / 2; x < box.x + box.width + step; x += step) stamp(x, y);
+          } else stamp(box.x + box.width / 2, box.y + box.height / 2);
+        }
+        const bytes = await savePdf(doc);
+        const path = await saveBytes(`${safeFileName(stripExt(pdf.name))}-watermarked.pdf`, bytes, PDF_FILTER);
+        if (path) toast.ok(`Watermarked ${targets.length} page(s) · ${formatBytes(bytes.length)}`, { label: 'Show', run: () => void revealPath(path) });
+        return;
+      }
       const font = await doc.embedFont(StandardFonts.HelveticaBold);
       const targets = pages === 'all' ? doc.getPageIndices() : parseRanges(range, doc.getPageCount()).flat();
       const { r, g, b } = hexToRgb(color);
@@ -167,9 +232,44 @@ function Watermark({ state }: { state: ReturnType<typeof usePdfFile> }) {
       }
       side={
         <>
-          <Field label="Text">
-            <input className="input" value={text} onChange={(e) => setText(e.target.value)} />
-          </Field>
+          <Segmented
+            full
+            size="sm"
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: 'text', label: 'Text' },
+              { value: 'image', label: 'Image / logo' },
+            ]}
+          />
+          {kind === 'text' ? (
+            <Field label="Text">
+              <input className="input" value={text} onChange={(e) => setText(e.target.value)} />
+            </Field>
+          ) : (
+            <Field label="Image" hint="PNG keeps transparency">
+              <label className="flex h-10 cursor-default items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-panel-2 text-[12.5px] text-muted hover:text-fg">
+                {mark ? <img src={mark.img.src} alt="" className="h-7 max-w-24 object-contain" /> : <ImageUp className="size-4" />}
+                {mark ? 'Change image' : 'Choose PNG / JPG'}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  hidden
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!f) return;
+                    try {
+                      setMark(await loadMark(f));
+                    } catch (err) {
+                      toast.error(errMsg(err));
+                    }
+                  }}
+                />
+              </label>
+              {mark && <Slider label="Width" min={10} max={90} value={imgWidth} onChange={setImgWidth} format={(v) => `${v}% of page`} />}
+            </Field>
+          )}
           <Field label="Angle">
             <Segmented
               full
@@ -183,16 +283,16 @@ function Watermark({ state }: { state: ReturnType<typeof usePdfFile> }) {
               ]}
             />
           </Field>
-          <Slider label="Size" min={12} max={160} value={size} onChange={setSize} format={(v) => `${v} pt`} />
+          {kind === 'text' && <Slider label="Size" min={12} max={160} value={size} onChange={setSize} format={(v) => `${v} pt`} />}
           <Slider label="Opacity" min={5} max={100} value={opacity} onChange={setOpacity} format={(v) => `${v}%`} />
-          <Field label="Colour">
+          <Field label="Colour" className={kind === 'image' ? 'hidden' : undefined}>
             <div className="flex gap-2">
               {SWATCHES.map((s) => (
                 <button
                   key={s}
                   type="button"
                   onClick={() => setColor(s)}
-                  className={cx('size-6 rounded-full border-2 transition-transform hover:scale-110', color === s ? 'border-white' : 'border-transparent')}
+                  className={cx('size-6 rounded-full border-2 transition-transform hover:scale-110', color === s ? 'border-fg' : 'border-transparent')}
                   style={{ background: s }}
                   title={s}
                 />
@@ -338,7 +438,7 @@ function SignaturePad({ onChange }: { onChange: (canvas: HTMLCanvasElement | nul
       </div>
       <div className="flex items-center gap-3">
         {['#0f172a', '#1d4ed8', '#7c2d12'].map((c) => (
-          <button key={c} type="button" onClick={() => setColor(c)} className={cx('size-5 rounded-full border-2', color === c ? 'border-white' : 'border-transparent')} style={{ background: c }} />
+          <button key={c} type="button" onClick={() => setColor(c)} className={cx('size-5 rounded-full border-2', color === c ? 'border-fg' : 'border-transparent')} style={{ background: c }} />
         ))}
         <div className="flex-1">
           <Slider min={1} max={8} value={width} onChange={setWidth} />

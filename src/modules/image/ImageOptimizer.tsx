@@ -19,7 +19,7 @@ interface Item {
   error?: string;
 }
 
-const DEFAULT_Q: Record<OutFormat, number> = { webp: 80, avif: 55, jpeg: 82, png: 100 };
+const DEFAULT_Q: Record<OutFormat, number> = { webp: 80, avif: 55, jpeg: 82, png: 100, ico: 100 };
 
 export default function ImageOptimizer() {
   const toast = useToast();
@@ -37,7 +37,7 @@ export default function ImageOptimizer() {
 
   useEffect(() => {
     const f = intent?.data.format;
-    if (f === 'webp' || f === 'avif') {
+    if (f === 'webp' || f === 'avif' || f === 'jpeg' || f === 'png' || f === 'ico') {
       setFormat(f);
       setQuality(DEFAULT_Q[f]);
     }
@@ -122,10 +122,10 @@ export default function ImageOptimizer() {
   const stale = items.some((i) => i.out && i.out.key !== key);
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className={items.length ? 'flex min-w-0 flex-1 flex-col overflow-y-auto p-6' : 'flex min-w-0 flex-1 flex-col overflow-y-auto'}>
-        <div className={items.length ? 'flex flex-col gap-4' : 'm-auto flex w-full max-w-2xl flex-col gap-4 p-6'}>
-          <Dropzone compact={items.length > 0} accept="image/png,image/jpeg,image/webp,image/avif,image/gif,image/bmp,.png,.jpg,.jpeg,.webp,.avif" onFiles={(f) => void add(f)} title={items.length ? 'Add more images' : 'Drop PNG, JPG or WebP images'} subtitle="Batch convert — nothing is uploaded" icon={<ImageDown className="size-4" />} />
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+      <div className={items.length ? 'flex min-w-0 flex-1 flex-col p-4 md:overflow-y-auto md:p-6' : 'flex min-w-0 flex-1 flex-col md:overflow-y-auto'}>
+        <div className={items.length ? 'flex flex-col gap-4' : 'm-auto flex w-full max-w-2xl flex-col gap-4 p-4 md:p-6'}>
+          <Dropzone compact={items.length > 0} accept="image/png,image/jpeg,image/webp,image/avif,image/gif,image/bmp,.png,.jpg,.jpeg,.webp,.avif" onFiles={(f) => void add(f)} title={items.length ? 'Add more images' : 'Drop PNG, JPG or WebP images'} subtitle="Batch convert, resize and strip EXIF. Nothing is uploaded" icon={<ImageDown className="size-4" />} />
 
           {items.length > 0 && (
             <>
@@ -145,7 +145,7 @@ export default function ImageOptimizer() {
                     <div
                       key={i.id}
                       onClick={() => setSelected(i.id)}
-                      className={cx('flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0', selected === i.id ? 'bg-white/[0.05]' : 'bg-panel hover:bg-panel-2')}
+                      className={cx('flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0', selected === i.id ? 'bg-ink/[0.05]' : 'bg-panel hover:bg-panel-2')}
                     >
                       <div className="checker size-10 shrink-0 overflow-hidden rounded-md">
                         <img src={i.url} alt="" className="h-full w-full object-cover" />
@@ -157,9 +157,9 @@ export default function ImageOptimizer() {
                           {(tw !== i.w || th !== i.h) && ` → ${tw}×${th}`}
                         </div>
                       </div>
-                      <div className="w-20 text-right font-mono text-[12px] text-muted">{formatBytes(i.file.size)}</div>
-                      <div className="w-20 text-right font-mono text-[12px] text-fg">{i.out ? formatBytes(i.out.bytes.length) : '—'}</div>
-                      <div className="w-20 text-right">
+                      <div className="hidden w-20 text-right font-mono text-[12px] text-muted sm:block">{formatBytes(i.file.size)}</div>
+                      <div className="w-16 text-right font-mono text-[12px] text-fg sm:w-20">{i.out ? formatBytes(i.out.bytes.length) : '—'}</div>
+                      <div className="w-14 text-right sm:w-20">
                         {i.status === 'working' && <Loader2 className="ml-auto size-3.5 animate-spin text-accent" />}
                         {i.status === 'error' && (
                           <Badge tone="err" className="max-w-20 truncate">
@@ -172,7 +172,7 @@ export default function ImageOptimizer() {
                       </div>
                       <button
                         type="button"
-                        className="rounded p-1 text-subtle hover:bg-white/10 hover:text-fg"
+                        className="rounded p-1 text-subtle hover:bg-ink/10 hover:text-fg"
                         onClick={(e) => {
                           e.stopPropagation();
                           URL.revokeObjectURL(i.url);
@@ -192,7 +192,7 @@ export default function ImageOptimizer() {
       </div>
 
       {/* Settings appear once there are images to work on. */}
-      <aside hidden={!items.length} className="animate-slide-in w-[300px] shrink-0 overflow-y-auto border-l border-line bg-[#0c0c0e] p-5">
+      <aside hidden={!items.length} className="animate-slide-in w-full shrink-0 border-t border-line bg-sunken p-4 md:w-[300px] md:overflow-y-auto md:border-t-0 md:border-l md:p-5">
         <div className="flex flex-col gap-5">
           <Field label="Output format">
             <Segmented
@@ -208,11 +208,13 @@ export default function ImageOptimizer() {
                 { value: 'avif', label: 'AVIF' },
                 { value: 'jpeg', label: 'JPG' },
                 { value: 'png', label: 'PNG' },
+                { value: 'ico', label: 'ICO' },
               ]}
             />
           </Field>
-          {format !== 'png' && !lossless && <Slider label="Quality" min={1} max={100} value={quality} onChange={setQuality} />}
+          {format !== 'png' && format !== 'ico' && !lossless && <Slider label="Quality" min={1} max={100} value={quality} onChange={setQuality} />}
           {(format === 'webp' || format === 'avif') && <Switch checked={lossless} onChange={setLossless} label="Lossless" hint="Larger, pixel-perfect" />}
+          {format === 'ico' && <p className="-mt-2 text-[11.5px] text-subtle">Multi-size icon (16–256 px) for apps and favicons.</p>}
           <Field label="Resize">
             <Segmented
               full
@@ -283,7 +285,7 @@ function Compare({ item }: { item: Item }) {
     <div className="flex flex-col gap-2">
       <div
         ref={ref}
-        className="checker relative h-[340px] cursor-ew-resize overflow-hidden rounded-xl border border-line select-none"
+        className="checker relative h-[240px] cursor-ew-resize touch-none md:h-[340px] overflow-hidden rounded-xl border border-line select-none"
         onPointerDown={(e) => {
           (e.target as HTMLElement).setPointerCapture(e.pointerId);
           move(e.clientX);
@@ -303,8 +305,8 @@ function Compare({ item }: { item: Item }) {
         {item.out && (
           <>
             <div className="pointer-events-none absolute inset-y-0 w-px bg-white/80 shadow-[0_0_8px_rgb(0_0_0/0.8)]" style={{ left: `${pos}%` }} />
-            <span className="absolute top-2 left-2 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[11px]">Original · {formatBytes(item.file.size)}</span>
-            <span className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[11px]">
+            <span className="absolute top-2 left-2 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[11px] text-white">Original · {formatBytes(item.file.size)}</span>
+            <span className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[11px] text-white">
               <CheckCircle2 className="size-3 text-ok" /> {item.out.mime.split('/')[1].toUpperCase()} · {formatBytes(item.out.bytes.length)}
             </span>
           </>

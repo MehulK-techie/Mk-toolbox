@@ -24,3 +24,9 @@ const keyName = (key: string) => (key.length === 1 ? key.toUpperCase() : key ===
 export function kbdLabel(key: string): string {
   return `${MOD} ${keyName(key)}`;
 }
+
+/** Android (the Tauri APK's WebView, or Chrome on Android while developing). */
+export const isAndroid = /Android/i.test(ua);
+
+/** Phones and narrow windows get the mobile shell (top bar + bottom navigation). */
+export const MOBILE_QUERY = '(max-width: 767.98px)';

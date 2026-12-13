@@ -5,7 +5,7 @@ Thanks for helping out. Bug reports, small fixes and focused features are all we
 ## Ground rules
 
 - **Local first.** Every tool must work offline. No telemetry, no cloud APIs, no uploading user files. A feature that needs the network (like the media downloader or API Lab) only talks to what the user points it at.
-- **Fast start.** Heavy engines (PDF.js, Tesseract, Excalidraw, KaTeX, MathJax) are loaded lazily with `import()` when a tool is opened. Don't import them from the app shell or from `src/lib/nav.tsx`.
+- **Fast start.** Heavy engines (PDF.js, Tesseract, Excalidraw, jsQR, highlight.js) are loaded lazily with `import()` when a tool is opened. Don't import them from the app shell or from `src/lib/nav.tsx`.
 - **One shell, every platform.** Changes should work on Windows, macOS, Linux and Android. Use `src/lib/platform.ts` for shortcut labels (⌘ on macOS, Ctrl elsewhere).
 - **Keep licenses clean.** New dependencies need a permissive license compatible with MIT, and an entry in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

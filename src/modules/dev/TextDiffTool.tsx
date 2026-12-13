@@ -1,4 +1,5 @@
-import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { useIntent } from '../../lib/nav';
 import { ArrowLeftRight } from 'lucide-react';
 import { Badge, cx, IconButton, Segmented, Switch } from '../../components/ui';
 import { diffLines, type DiffOp } from '../../lib/diff';
@@ -8,13 +9,13 @@ const LEFT = `MK Toolbox
 Offline PDF studio
 Media downloader with yt-dlp
 OCR for English
-Scratchpad`;
+QR codes`;
 const RIGHT = `MK Toolbox
-Offline PDF studio and Markdown export
-Media downloader with yt-dlp
+Offline PDF studio with page grid
+Media Studio with yt-dlp
 OCR for English and Hindi
-Scratchpad & Clipboard Pins
-API Lab`;
+QR Studio with logos & gradients
+Smart clipboard`;
 
 interface Row {
   left?: { n: number; text: string };
@@ -66,8 +67,15 @@ function wordDiff(a: string, b: string, side: 'left' | 'right'): ReactNode {
 }
 
 export default function TextDiffTool() {
+  const intent = useIntent('dev', 'diff');
   const [left, setLeft] = useState(LEFT);
   const [right, setRight] = useState(RIGHT);
+  useEffect(() => {
+    if (intent?.data.left) {
+      setLeft(intent.data.left);
+      setRight('');
+    }
+  }, [intent?.seq]);
   const [ignoreWs, setIgnoreWs] = useState(false);
   const [ignoreCase, setIgnoreCase] = useState(false);
   const [view, setView] = useState<'split' | 'unified'>('split');
@@ -103,7 +111,7 @@ export default function TextDiffTool() {
 
   const cell = (side: 'left' | 'right', r: Row) => {
     const c = r[side];
-    const tone = !c ? 'bg-white/[0.015]' : r.kind === 'same' ? '' : side === 'left' ? 'bg-err/[0.08]' : 'bg-ok/[0.08]';
+    const tone = !c ? 'bg-ink/[0.015]' : r.kind === 'same' ? '' : side === 'left' ? 'bg-err/[0.08]' : 'bg-ok/[0.08]';
     return (
       <div className={cx('flex min-w-0', tone)}>
         <span className="w-10 shrink-0 pr-2 text-right text-subtle select-none">{c?.n ?? ''}</span>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PDFDict, PDFDocument, PDFName, PDFString, PDFHexString, rgb, StandardFonts } from '@cantoo/pdf-lib';
-import { CheckSquare, Eraser, FileDown, FileImage, FileText, ImagePlus, Images, NotebookPen, RotateCcw, RotateCw, ScanText, Square, Trash2, Type } from 'lucide-react';
+import { Braces, CheckSquare, Eraser, FileDown, FileImage, FileText, ImagePlus, Images, RotateCcw, RotateCw, ScanText, Square, Trash2, Type } from 'lucide-react';
 import { Badge, Button, CopyButton, cx, Dropzone, Field, Progress, Segmented, Slider, Switch, useToast } from '../../components/ui';
 import { useIntent, useNav } from '../../lib/nav';
 import { errMsg, formatBytes, uid } from '../../lib/format';
@@ -8,7 +8,6 @@ import { canvasToBytes, isImage, loadPdfLib, parseRanges, PDF_FILTER, readFile, 
 import { recognize, type OcrLang } from '../../lib/ocr';
 import { pageMarkdown, pageText } from '../../lib/pdfText';
 import { encodeCanvas } from '../../lib/imageCodec';
-import { sendToScratchpad } from '../../lib/scratchInbox';
 import { useSystem } from '../../lib/system';
 import { MOD } from '../../lib/platform';
 import { pickFolder, revealPath, safeFileName, saveBytes, stripExt, writeFilesToFolder } from '../../lib/tauri';
@@ -490,7 +489,7 @@ function PdfToImages({ state }: { state: ReturnType<typeof usePdfFile> }) {
                       }
                       className="group flex flex-col gap-1 text-left"
                     >
-                      <div className={cx('relative aspect-[3/4] overflow-hidden rounded-lg border bg-white/[0.03] p-1 transition-[border-color,box-shadow]', on ? 'border-accent ring-2 ring-accent/30' : 'border-line group-hover:border-line-strong')}>
+                      <div className={cx('relative aspect-[3/4] overflow-hidden rounded-lg border bg-ink/[0.03] p-1 transition-[border-color,box-shadow]', on ? 'border-accent ring-2 ring-accent/30' : 'border-line group-hover:border-line-strong')}>
                         <PageThumb doc={p.doc} page={n} className="h-full w-full" px={160} />
                         <span className={cx('absolute top-1.5 left-1.5 flex size-4 items-center justify-center rounded border text-[10px]', on ? 'border-accent bg-accent text-accent-ink' : 'border-white/40 bg-black/50 opacity-0 group-hover:opacity-100')}>{on && '✓'}</span>
                       </div>
@@ -656,15 +655,8 @@ function ExtractText({ state }: { state: ReturnType<typeof usePdfFile> }) {
               Save .{format === 'md' ? 'md' : 'txt'}
             </Button>
           </div>
-          <Button
-            disabled={!text}
-            icon={<NotebookPen className="size-3.5" />}
-            onClick={() => {
-              sendToScratchpad(text, pdf ? stripExt(pdf.name) : undefined);
-              nav.go('scratch', 'notes');
-            }}
-          >
-            Send to Scratchpad
+          <Button disabled={!text} icon={<Braces className="size-3.5" />} onClick={() => nav.go('dev', 'diff', { left: text })}>
+            Compare in Dev Knife
           </Button>
         </>
       }

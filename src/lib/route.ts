@@ -70,18 +70,23 @@ export function actionsFor(kind: Kind, count: number): RouteAction[] {
     }
     case 'image':
       return [
-        a({ id: 'optimize', label: count > 1 ? `Optimize ${count} images` : 'Optimize', hint: 'WebP / AVIF / resize', module: 'image', tool: 'optimize', target: 'image:optimize' }),
+        a({ id: 'compress', label: 'Compress to KB', hint: 'Fit portal size limits', module: 'image', tool: 'compress', target: 'image:compress', single: true }),
         a({ id: 'ocr', label: 'Extract text (OCR)', hint: 'English + Hindi', module: 'ocr', tool: 'ocr', target: 'ocr', single: true }),
-        a({ id: 'qr', label: 'Scan QR code', hint: 'Decode offline', module: 'image', tool: 'qr', target: 'image:qr', intent: { mode: 'scan' }, single: true }),
-        a({ id: 'pdf', label: count > 1 ? 'Combine into PDF' : 'Convert to PDF', hint: 'One page per image', module: 'pdf', tool: 'convert', target: 'pdf:images', intent: { mode: 'img2pdf' } }),
+        a({ id: 'optimize', label: count > 1 ? `Convert ${count} images` : 'Convert / resize', hint: 'WebP, JPG, PNG, ICO', module: 'image', tool: 'optimize', target: 'image:optimize' }),
+        a({ id: 'pdf', label: count > 1 ? 'Combine into PDF' : 'Convert to PDF', hint: 'A4, Letter or fit', module: 'pdf', tool: 'convert', target: 'pdf:images', intent: { mode: 'img2pdf' } }),
+        a({ id: 'crop', label: 'Crop / passport', hint: 'Aspect presets', module: 'image', tool: 'crop', target: 'image:crop', single: true }),
+        a({ id: 'logo', label: 'Use as QR logo', hint: 'Center of a QR', module: 'qr', tool: 'make', target: 'qr:logo', single: true }),
+        a({ id: 'qr', label: 'Scan QR code', hint: 'Decode offline', module: 'qr', tool: 'scan', target: 'qr:scan', single: true }),
       ];
     case 'video':
       return [
-        a({ id: 'trim', label: 'Trim', hint: 'Cut a clip', module: 'image', tool: 'trim', target: 'image:trim', intent: { mode: 'trim' }, single: true, desktopOnly: true }),
-        a({ id: 'compress', label: 'Compress video', hint: 'H.264, smaller', module: 'image', tool: 'trim', target: 'image:trim', intent: { mode: 'compress' }, single: true, desktopOnly: true }),
+        a({ id: 'trim', label: 'Trim', hint: 'Cut a clip', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'trim' }, single: true, desktopOnly: true }),
+        a({ id: 'compress', label: 'Compress video', hint: 'H.264, smaller', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'compress' }, single: true, desktopOnly: true }),
+        a({ id: 'gif', label: 'Make a GIF', hint: 'Short loop', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'gif' }, single: true, desktopOnly: true }),
+        a({ id: 'mp3', label: 'Extract MP3', hint: 'Audio track', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'mp3' }, single: true, desktopOnly: true }),
       ];
     case 'audio':
-      return [a({ id: 'trim', label: 'Trim audio', hint: 'Cut a section', module: 'image', tool: 'trim', target: 'image:trim', intent: { mode: 'trim' }, single: true, desktopOnly: true })];
+      return [a({ id: 'trim', label: 'Trim audio', hint: 'Cut a section', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'trim' }, single: true, desktopOnly: true })];
     case 'json':
       return [
         a({ id: 'json', label: 'Format & validate', hint: 'Pretty-print JSON', module: 'dev', tool: 'json', target: 'dev:json', single: true }),

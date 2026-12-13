@@ -84,7 +84,7 @@ pub struct FfmpegRequest {
     id: String,
     input: String,
     output: String,
-    /// "trim" | "compress"
+    /// "trim" | "compress" | "gif" | "mp3"
     mode: String,
     start: Option<String>,
     end: Option<String>,
@@ -98,6 +98,9 @@ pub struct FfmpegRequest {
     audio_bitrate: Option<u32>,
     has_video: bool,
     duration: Option<f64>,
+    /// GIF only: output width in px and frame rate.
+    gif_width: Option<u32>,
+    gif_fps: Option<u32>,
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -170,6 +173,23 @@ pub async fn start_ffmpeg_job(app: AppHandle, jobs: State<'_, Jobs>, req: Ffmpeg
                 args.extend(["-vf".into(), format!("scale=-2:'min({h},ih)'")]);
             }
             encode_video(&mut args);
+        }
+        "gif" => {
+            if !req.has_video {
+                return Err("GIF needs a video file".into());
+            }
+            let w = req.gif_width.unwrap_or(480).clamp(120, 1280);
+            let fps = req.gif_fps.unwrap_or(15).clamp(5, 30);
+            args.extend([
+                "-an".into(),
+                "-vf".into(),
+                format!("fps={fps},scale={w}:-2:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4"),
+                "-loop".into(),
+                "0".into(),
+            ]);
+        }
+        "mp3" => {
+            args.extend(["-vn".into(), "-c:a".into(), "libmp3lame".into(), "-b:a".into(), abr.clone()]);
         }
         other => return Err(format!("Unknown mode: {other}")),
     }

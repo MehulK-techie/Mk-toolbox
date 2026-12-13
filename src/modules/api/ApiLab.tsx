@@ -209,7 +209,7 @@ export default function ApiLab() {
       <ToolHeader title="API Lab" description="Requests go out from the app itself, so there are no CORS errors. History stays on this computer." />
       <div className="flex min-h-0 flex-1">
         {/* History */}
-        <aside className="flex w-[240px] shrink-0 flex-col border-r border-line bg-[#0c0c0e]">
+        <aside className="flex w-[240px] shrink-0 flex-col border-r border-line bg-sunken">
           <div className="flex h-10 items-center gap-2 border-b border-line px-3">
             <History className="size-3.5 text-subtle" />
             <span className="label flex-1">History</span>
@@ -236,7 +236,7 @@ export default function ApiLab() {
                   setRes(null);
                   setErr(null);
                 }}
-                className="group flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/[0.04]"
+                className="group flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-ink/[0.04]"
               >
                 <span className="flex items-center gap-1.5">
                   <span className={cx('font-mono text-[10px] font-semibold', METHOD_TONE[h.req.method])}>{h.req.method}</span>
@@ -350,7 +350,7 @@ export default function ApiLab() {
               )}
               {busy && !res && (
                 <div className="flex flex-1 items-center justify-center">
-                  <div className="h-1 w-48 overflow-hidden rounded-full bg-white/[0.06]">
+                  <div className="h-1 w-48 overflow-hidden rounded-full bg-ink/[0.06]">
                     <div className="progress-sheen brand-gradient h-full w-full" />
                   </div>
                 </div>
@@ -415,7 +415,7 @@ function KvTable({ rows, onChange, keyHint }: { rows: Row[]; onChange: (rows: Ro
     <div className="flex flex-col gap-1.5">
       {rows.map((r, i) => (
         <div key={r.id} className="flex items-center gap-2">
-          <input type="checkbox" className="accent-[#22d3ee]" checked={r.on} onChange={(e) => update(r.id, { on: e.target.checked })} title="Include" />
+          <input type="checkbox" className="accent-accent" checked={r.on} onChange={(e) => update(r.id, { on: e.target.checked })} title="Include" />
           <input className="input h-7 flex-1 font-mono text-[12px]" placeholder={keyHint} value={r.key} onChange={(e) => update(r.id, { key: e.target.value })} spellCheck={false} />
           <input className="input h-7 flex-[2] font-mono text-[12px]" placeholder="value" value={r.value} onChange={(e) => update(r.id, { value: e.target.value })} spellCheck={false} />
           {i < rows.length - 1 ? (
