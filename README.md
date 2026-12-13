@@ -127,6 +127,24 @@ Optional repository secrets:
 
 - **Android signing:** `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (otherwise a throwaway key is used, and updates won't install over older APKs).
 - **macOS signing + notarization:** `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` (otherwise the app is ad-hoc signed).
+- **In-app updates:** `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (see below).
+
+### In-app updates
+
+The desktop app checks `https://github.com/MehulK-techie/Mk-toolbox/releases/latest/download/latest.json` a few seconds after launch (and every 6 hours), and offers **Check for Updates** in the sidebar footer, under **Binaries**. When a newer release exists it turns into **Update Available (vX.Y.Z) — Restart to Apply**: one click downloads the installer, verifies its signature, installs it and relaunches. The check runs in Rust through Tauri's updater plugin, which is loaded on demand, so cold start is unaffected. Android updates still come from a new `.apk`.
+
+Every release publishes `latest.json`. To make updates install in-app, sign them once:
+
+1. Generate a key pair (keep the private key and password safe; losing it means users must reinstall manually):
+   ```bash
+   npx tauri signer generate -w ~/.tauri/mk-toolbox.key
+   ```
+2. In **Settings → Secrets and variables → Actions**:
+   - **Secrets:** `TAURI_SIGNING_PRIVATE_KEY` = the contents of `~/.tauri/mk-toolbox.key`, and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` = its password (leave it out if you set none).
+   - **Variables:** `TAURI_UPDATER_PUBKEY` = the contents of `~/.tauri/mk-toolbox.key.pub`. (Or paste it into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`; the public key isn't secret.)
+3. Bump `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push a tag like `v1.2.0`.
+
+**Unsigned fallback:** without the secret, the build is unchanged and `latest.json` is published with `"signed": false`. The app still notices the new version, but the banner says **Download from GitHub** and opens the release page instead of installing. If a signed download ever fails to verify or install, the app also falls back to the release page. Builds made before you added the key carry no public key, so users on those builds update manually once.
 
 ### Project layout
 

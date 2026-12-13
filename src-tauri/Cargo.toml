@@ -31,6 +31,12 @@ dirs = "6"
 # Windows, Linux and Android (no OpenSSL, no cmake, no JNI verifier setup).
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-webpki-roots", "http2", "charset", "gzip", "brotli", "deflate"] }
 
+# Auto-updater: desktop only. Android updates come from a new APK, and the
+# updater/process plugins don't support mobile targets.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+
 # Keep debug builds small: full debug info only for this crate.
 [profile.dev]
 debug = "line-tables-only"

@@ -65,6 +65,7 @@
       "app",
       "dmg"
     ],
+    "createUpdaterArtifacts": false,
     "category": "Utility",
     "license": "MIT",
     "copyright": "MK Toolbox contributors",
@@ -111,5 +112,16 @@
       "binaries/yt-dlp",
       "binaries/ffmpeg"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://github.com/MehulK-techie/Mk-toolbox/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

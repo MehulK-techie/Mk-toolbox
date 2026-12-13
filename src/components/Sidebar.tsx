@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronsLeft, ChevronsRight, Copy, RefreshCw, Search, Send, Terminal } from 'lucide-react';
+import { ArrowUpCircle, Check, ChevronsLeft, ChevronsRight, Copy, RefreshCw, Search, Send, Terminal } from 'lucide-react';
 import { MODULES, useNav, type ModuleGroup } from '../lib/nav';
 import { INSTALL, installOs, useSystem } from '../lib/system';
 import { api, copyText, isTauri } from '../lib/tauri';
 import { errMsg } from '../lib/format';
 import { Badge, cx, IconButton, Spinner, useSlidingIndicator, useToast } from './ui';
 import { kbdLabel, shortcut } from '../lib/platform';
+import { checkForUpdate, installAndRestart, openReleasePage, type AvailableUpdate } from '../lib/updater';
 
 export function Sidebar({ collapsed, onToggle, onOpenPalette }: { collapsed: boolean; onToggle: () => void; onOpenPalette: () => void }) {
   const nav = useNav();
@@ -68,6 +69,7 @@ export function Sidebar({ collapsed, onToggle, onOpenPalette }: { collapsed: boo
         <DesktopOnly>
           <LocalSendButton collapsed={collapsed} />
           <BinaryStatusPill collapsed={collapsed} />
+          {isTauri && <UpdateButton collapsed={collapsed} />}
         </DesktopOnly>
         <button
           type="button"
@@ -277,6 +279,116 @@ function BinaryStatusPill({ collapsed }: { collapsed: boolean }) {
         </div>
       )}
     </div>
+  );
+}
+
+type UpdateState =
+  | { kind: 'idle' }
+  | { kind: 'checking'; manual: boolean }
+  | { kind: 'latest' }
+  | { kind: 'available'; update: AvailableUpdate }
+  | { kind: 'installing'; update: AvailableUpdate; progress: number | null };
+
+const FIRST_CHECK_MS = 8000;
+const RECHECK_MS = 6 * 60 * 60 * 1000;
+
+/** "Check for Updates" row that turns into an "Update Available" banner. */
+function UpdateButton({ collapsed }: { collapsed: boolean }) {
+  const toast = useToast();
+  const [state, setState] = useState<UpdateState>({ kind: 'idle' });
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const runCheck = async (manual: boolean) => {
+    const cur = stateRef.current.kind;
+    if (cur === 'checking' || cur === 'installing' || (!manual && cur === 'available')) return;
+    setState({ kind: 'checking', manual });
+    try {
+      const update = await checkForUpdate();
+      if (update) {
+        setState({ kind: 'available', update });
+      } else {
+        setState({ kind: manual ? 'latest' : 'idle' });
+        if (manual) setTimeout(() => setState((s) => (s.kind === 'latest' ? { kind: 'idle' } : s)), 4000);
+      }
+    } catch (e) {
+      setState({ kind: 'idle' });
+      // Background checks stay silent (offline, no release yet, …).
+      if (manual) toast.info(`Couldn't check for updates: ${errMsg(e)}`, { label: 'Open releases', run: () => void openReleasePage() });
+    }
+  };
+
+  useEffect(() => {
+    // Deferred so the check never competes with startup.
+    const first = window.setTimeout(() => void runCheck(false), FIRST_CHECK_MS);
+    const every = window.setInterval(() => void runCheck(false), RECHECK_MS);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(every);
+    };
+  }, []);
+
+  const apply = async (update: AvailableUpdate) => {
+    if (!update.signed) {
+      // Unsigned releases can't be verified in-app: hand off to GitHub.
+      await openReleasePage(update.version);
+      return;
+    }
+    setState({ kind: 'installing', update, progress: null });
+    try {
+      await installAndRestart(update, (progress) => setState({ kind: 'installing', update, progress }));
+    } catch (e) {
+      setState({ kind: 'available', update });
+      toast.error(`Update failed: ${errMsg(e)}. Opening the release page instead.`);
+      void openReleasePage(update.version);
+    }
+  };
+
+  if (state.kind === 'available' || state.kind === 'installing') {
+    const { update } = state;
+    const installing = state.kind === 'installing';
+    const pct = installing && state.progress !== null ? Math.round(state.progress * 100) : null;
+    const action = update.signed ? 'Restart to Apply' : 'Download from GitHub';
+    return (
+      <button
+        type="button"
+        disabled={installing}
+        onClick={() => void apply(update)}
+        title={`Update Available (v${update.version}) — ${action}`}
+        className={cx(
+          'relative flex min-h-8 items-center gap-2.5 overflow-hidden rounded-lg border border-accent/25 bg-accent/[0.08] text-[12.5px] text-fg transition-colors hover:border-accent/45 hover:bg-accent/[0.12] disabled:cursor-default',
+          collapsed ? 'h-8 justify-center' : 'px-2.5 py-1.5',
+        )}
+      >
+        {installing ? <Spinner className="size-3.5 shrink-0" /> : <ArrowUpCircle className="size-3.5 shrink-0 text-accent" />}
+        {!collapsed && (
+          <span className="flex min-w-0 flex-1 flex-col text-left leading-tight">
+            <span className="truncate">Update Available (v{update.version})</span>
+            <span className="truncate text-[11px] text-accent">{installing ? (pct === null ? 'Downloading…' : `Downloading ${pct}%`) : action}</span>
+          </span>
+        )}
+        {collapsed && !installing && <span className="absolute top-1.5 right-2.5 size-1.5 rounded-full bg-accent" />}
+        {installing && pct !== null && (
+          <span aria-hidden className="absolute bottom-0 left-0 h-[2px] bg-accent transition-[width] duration-200" style={{ width: `${pct}%` }} />
+        )}
+      </button>
+    );
+  }
+
+  const checking = state.kind === 'checking';
+  return (
+    <button
+      type="button"
+      disabled={checking}
+      onClick={() => void runCheck(true)}
+      title={`Check for Updates (current v${__APP_VERSION__})`}
+      className={cx('flex h-8 items-center gap-2.5 rounded-lg text-[12.5px] text-muted hover:bg-white/[0.04] hover:text-fg disabled:cursor-default', collapsed ? 'justify-center' : 'px-2.5')}
+    >
+      {state.kind === 'latest' ? <Check className="size-3.5 shrink-0 text-ok" /> : <RefreshCw className={cx('size-3.5 shrink-0', checking && 'animate-spin')} />}
+      {!collapsed && (
+        <span className="flex-1 text-left">{checking && state.manual ? 'Checking…' : state.kind === 'latest' ? 'Up to date' : 'Check for Updates'}</span>
+      )}
+    </button>
   );
 }
 

@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desktop-updater",
+  "description": "In-app updates for the desktop builds: check GitHub Releases for latest.json, download + verify the signed installer, then relaunch. Not granted on Android, where the updater and process plugins aren't compiled in.",
+  "windows": ["main"],
+  "platforms": ["linux", "macOS", "windows"],
+  "permissions": ["updater:default", "process:allow-restart"]
+}
