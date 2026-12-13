@@ -11,6 +11,13 @@
 # APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY and, for notarization,
 # APPLE_ID, APPLE_PASSWORD (app-specific) and APPLE_TEAM_ID as repository
 # secrets. Without them the app is ad-hoc signed (see README for first launch).
+#
+# In-app updates: the publish job writes latest.json (the manifest the desktop
+# app's updater reads from releases/latest/download/latest.json). Set the
+# TAURI_SIGNING_PRIVATE_KEY secret (+ TAURI_SIGNING_PRIVATE_KEY_PASSWORD) and
+# the TAURI_UPDATER_PUBKEY variable to sign updates so they install in-app.
+# Without them latest.json is still published, marked "signed": false, and the
+# app only offers to open the GitHub Release page.
 name: Release
 
 on:
@@ -132,13 +139,47 @@ jobs:
           done
           if [ -z "$APPLE_CERTIFICATE" ]; then echo "::notice::No Apple certificate secret: the macOS app is ad-hoc signed (not notarized)."; fi
 
+      # Updater signing is optional. With the key, the bundler also emits the
+      # signed update artifacts (.app.tar.gz, setup.exe/.msi, .AppImage, .deb,
+      # .rpm + .sig) and the public key is baked into the app so it can verify
+      # them. Without it the build is unchanged and updates fall back to the
+      # GitHub Release page.
+      - name: Updater signing (optional)
+        shell: bash
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::notice::No TAURI_SIGNING_PRIVATE_KEY secret: updates are unsigned and the app links to the GitHub Release page."
+            exit 0
+          fi
+          node -e '
+            const fs = require("fs");
+            const p = "src-tauri/tauri.conf.json";
+            const c = JSON.parse(fs.readFileSync(p, "utf8"));
+            const pubkey = (c.plugins.updater.pubkey || process.env.UPDATER_PUBKEY || "").trim();
+            if (!pubkey) {
+              console.error("::error::TAURI_SIGNING_PRIVATE_KEY is set but there is no public key. Add the TAURI_UPDATER_PUBKEY repository variable (or plugins.updater.pubkey in tauri.conf.json).");
+              process.exit(1);
+            }
+            c.plugins.updater.pubkey = pubkey;
+            c.bundle.createUpdaterArtifacts = true;
+            fs.writeFileSync(p, JSON.stringify(c, null, 2));
+          '
+
       - name: Build and upload installers
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+          # latest.json is written once by the publish job from every
+          # platform's assets, so parallel jobs can't race on it.
+          includeUpdaterJson: false
 
   android:
     needs: create-release
@@ -231,6 +272,84 @@ jobs:
     needs: [create-release, desktop, android]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
+      # The manifest the in-app updater reads. Keys follow Tauri's
+      # {os}-{arch}-{installer} lookup (then {os}-{arch}), so each install type
+      # updates with its own format: NSIS/MSI, .app, AppImage, .deb, .rpm.
+      - name: Generate and upload latest.json
+        uses: actions/github-script@v7
+        env:
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        with:
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const release_id = Number(process.env.RELEASE_ID);
+            const { data: release } = await github.rest.repos.getRelease({ owner, repo, release_id });
+            const assets = await github.paginate(github.rest.repos.listReleaseAssets, { owner, repo, release_id, per_page: 100 });
+            const byName = new Map(assets.map((a) => [a.name, a]));
+
+            // The version the binaries were built with (what the app compares against).
+            const version = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8')).version;
+            const tagVersion = release.tag_name.replace(/^v/, '');
+            if (tagVersion !== version) core.warning(`Tag ${release.tag_name} doesn't match tauri.conf.json version ${version}; latest.json uses ${version}.`);
+
+            const arch = (name) => (/(aarch64|arm64)/i.test(name) ? 'aarch64' : 'x86_64');
+            const keysFor = (name) => {
+              if (name.endsWith('-setup.exe')) return [`windows-${arch(name)}-nsis`, `windows-${arch(name)}`];
+              if (name.endsWith('.msi')) return [`windows-${arch(name)}-msi`];
+              if (name.endsWith('.app.tar.gz')) return [`darwin-${arch(name)}-app`, `darwin-${arch(name)}`];
+              if (name.endsWith('.AppImage')) return [`linux-${arch(name)}-appimage`, `linux-${arch(name)}`];
+              if (name.endsWith('.deb')) return [`linux-${arch(name)}-deb`];
+              if (name.endsWith('.rpm')) return [`linux-${arch(name)}-rpm`];
+              return [];
+            };
+            const readSig = async (asset) => {
+              const { data } = await github.rest.repos.getReleaseAsset({ owner, repo, asset_id: asset.id, headers: { accept: 'application/octet-stream' } });
+              return Buffer.from(data).toString('utf8').trim();
+            };
+
+            const signed = {};
+            const unsigned = {};
+            for (const asset of assets) {
+              const keys = keysFor(asset.name);
+              if (!keys.length) continue;
+              const url = `https://github.com/${owner}/${repo}/releases/download/${encodeURIComponent(release.tag_name)}/${encodeURIComponent(asset.name)}`;
+              const sig = byName.get(`${asset.name}.sig`);
+              const target = sig ? signed : unsigned;
+              const signature = sig ? await readSig(sig) : '';
+              for (const key of keys) target[key] = { url, signature };
+            }
+
+            // Signed manifests install in-app. Unsigned ones still announce
+            // the version, and the app opens the release page instead.
+            const isSigned = Object.keys(signed).length > 0;
+            const manifest = {
+              version,
+              notes: `MK Toolbox ${version}. Release notes: https://github.com/${owner}/${repo}/releases/tag/${encodeURIComponent(release.tag_name)}`,
+              pub_date: new Date().toISOString(),
+              signed: isSigned,
+              platforms: isSigned ? signed : unsigned,
+            };
+            if (!Object.keys(manifest.platforms).length) {
+              core.warning('No desktop installers found on the release; skipping latest.json.');
+              return;
+            }
+            core.info(JSON.stringify(manifest, null, 2));
+            if (!isSigned) core.notice('latest.json is unsigned: the app will open the GitHub Release page instead of installing in-app.');
+
+            const existing = byName.get('latest.json');
+            if (existing) await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: existing.id });
+            await github.rest.repos.uploadReleaseAsset({
+              owner,
+              repo,
+              release_id,
+              name: 'latest.json',
+              data: JSON.stringify(manifest, null, 2),
+              headers: { 'content-type': 'application/json' },
+            });
+
       - name: Publish the release
         uses: actions/github-script@v7
         env:
