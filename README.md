@@ -52,7 +52,7 @@ On **Windows and Linux** the installers already include **yt-dlp** and **FFmpeg*
 
 ## What's inside
 
-Drop any file on **Home** (or paste with `Ctrl+V` / `⌘V`) and MK Toolbox suggests the right tool. Copy a link, JSON, a JWT, Base64, a colour or a screenshot and a **smart clipboard banner** offers one-click handoffs: *link → Generate QR / Download*, *image → OCR / Compress / Use as QR logo*, *JSON / JWT / Base64 / colour → Dev Knife*.
+Drop any file on **Home** (or paste with `Ctrl+V` / `⌘V`) and MK Toolbox suggests the right tool. Copy a link, JSON, a JWT, Base64, a colour or a screenshot and a **smart clipboard banner** offers one-click handoffs: *link → Download Media / Visualize Reel / Generate QR*, *image → OCR / Compress to KB / Use as QR logo*, *JSON / JWT / Base64 / colour → Dev Knife*.
 
 | Module | Shortcut | What you get |
 | --- | --- | --- |
@@ -60,11 +60,12 @@ Drop any file on **Home** (or paste with `Ctrl+V` / `⌘V`) and MK Toolbox sugge
 | **QR Studio** | `Ctrl+2` | URL, Wi-Fi, vCard, UPI and text payloads · dot styles (Square, Rounded, Dots, Classy, Extra Rounded) and eye styles (Square, Rounded, Dot) · solid, linear or radial gradients · presets (Minimal Obsidian, Midnight Neon, Paper Ink, Sunset Gradient, Ocean Glass) · **centre logo** from a file or the clipboard with a safe-zone cutout, size and corner radius (error correction forced to H) · frames and labels · live **contrast check** and an on-device **scan verification** · Copy PNG, PNG 1024 / 2048, SVG. A **Scan** tab reads QR codes from images, the clipboard or the camera. |
 | **Image Studio** | `Ctrl+3` | **Compress to size**: hit an exact KB limit (20 / 50 / 100 / 200 / 500 presets or any value) for exam and job portals, with a live before / after and % saved. **Convert & Resize**: batch PNG / JPG / WebP / AVIF / **ICO**, resize, EXIF / GPS removal. **Crop**: free, 1:1, 4:3, 16:9, passport photo, 2×2 in and signature presets. |
 | **OCR & Scan** | `Ctrl+4` | Offline English + Hindi (Devanagari) text from screenshots, photos (camera capture on phones) and multi-page scanned PDFs. **Drag to crop** a region, **contrast / black & white** enhancement, Smart Cleanup, **Copy Text**, **Copy Markdown**, `.txt` / `.md` export, **Searchable PDF** and **Clean PDF**. |
-| **Media Studio** | `Ctrl+5` | Local `yt-dlp`: link card with thumbnail and duration, Best MP4, 1080p, 720p, MP3 320k, Opus, **GIF**, subtitles, playlists, optional **clip range**, progress queue and *Show in folder* · `ffmpeg` trimmer, compressor, **GIF** and **MP3** export. *(Desktop only.)* |
-| **Dev Knife** | `Ctrl+6` | **Auto** workbench that recognises what you paste (JSON, JWT, Base64, URLs, timestamps, cron, colours) · JSON format / diff, JSON ⇄ YAML ⇄ CSV, JWT decoder, text diff, regex tester + Base64 / URL / hash encoders, UUID / password generators, **cron** explainer with next runs, **colour** converter with contrast, Bits & Bases, Code Cards. |
-| **Clipboard** | `Ctrl+7` | Local-only clipboard history: search, filters, pins, re-copy, clear and **Pause tracking**. Quick drawer with `Ctrl+Shift+V`. Nothing leaves your device, and you can stop keeping history between sessions in Settings. |
-| **Whiteboard** | `Ctrl+8` | Offline Excalidraw sketchpad that follows the app theme, autosaved, export PNG / SVG. |
-| **API Lab** | `Ctrl+9` | CORS-free HTTP client: params, headers, Bearer / Basic auth, JSON body, highlighted responses, timing and history. |
+| **Media Studio** | `Ctrl+5` | Universal downloader on local `yt-dlp` (YouTube, Instagram Reels and posts, X, Reddit, LinkedIn, Vimeo, Twitch, Facebook, course portals, 1,000+ sites, direct `.mp4` / `.m3u8`): preview card with platform badge, thumbnail, author, duration and available resolutions · Best MP4, 1080p, 720p, MP3 320k, M4A, WAV, Opus, **GIF**, subtitles, playlists · optional **Start–End trim** · **Use browser cookies** (Chrome / Edge / Firefox / Brave) for login-gated Reels · persistent queue with live %, speed and ETA, **Open File**, **Reveal in Folder** and **Send to Reel Visualizer** · `ffmpeg` trimmer, compressor, **GIF** and **MP3** export. *(Desktop only.)* |
+| **Reel Visualizer** | `Ctrl+6` | Paste one link or a batch (desktop) or pick local videos (everywhere, including the phone gallery). Speed-controlled player (1x–2x, loop), **storyboard frame strip**, **synced clickable transcript** with live search, **Copy Transcript**, `.md` / `.srt` export and **Copy AI Summary Digest** (a structured prompt for Gemini or Claude covering one or many reels). Transcripts come from the site's captions, captions inside the file, an imported `.srt`/`.vtt`, or **offline Whisper** (whisper.cpp, faster-whisper or openai-whisper) with one-click model download. |
+| **Dev Knife** | `Ctrl+7` | **Auto** workbench that recognises what you paste (JSON, JWT, Base64, URLs, timestamps, cron, colours) · JSON format / diff, JSON ⇄ YAML ⇄ CSV, JWT decoder, text diff, regex tester + Base64 / URL / hash encoders, UUID / password generators, **cron** explainer with next runs, **colour** converter with contrast, Bits & Bases, Code Cards. |
+| **Clipboard** | `Ctrl+8` | Local-only clipboard history: search, filters, pins, re-copy, clear and **Pause tracking**. Quick drawer with `Ctrl+Shift+V`. Nothing leaves your device, and you can stop keeping history between sessions in Settings. |
+| **Whiteboard** | `Ctrl+9` | Offline Excalidraw sketchpad that follows the app theme, autosaved, export PNG / SVG. |
+| **API Lab** | `Ctrl+K` → API | CORS-free HTTP client: params, headers, Bearer / Basic auth, JSON body, highlighted responses, timing and history. |
 | **Settings** | `Ctrl+,` | Light / Dark / System theme, **Check for updates**, clipboard privacy, bundled tools and LocalSend launcher, shortcuts. |
 
 More shortcuts: `Ctrl+K` command palette (every tool, sub-action and recent clipboard item) · `Ctrl+B` collapse the sidebar · `Ctrl+0` Home. **On macOS every shortcut uses `⌘` instead of `Ctrl`**, and the app's hints show `⌘` automatically.
@@ -73,7 +74,7 @@ More shortcuts: `Ctrl+K` command palette (every tool, sub-action and recent clip
 
 ### Android
 
-The phone layout uses a top bar and a bottom navigation bar (Home, PDF, QR, Images, More), single-column cards, Input | Output tabs and large touch targets. Everything runs on the phone except **Media Studio**, which needs yt-dlp/FFmpeg and is hidden on Android.
+The phone layout uses a top bar and a bottom navigation bar (Home, PDF, QR, Images, More sheet with OCR, Reel Player, Dev Knife, Clipboard and Settings), single-column cards, 48px touch targets and safe-area padding for status bars, camera cutouts and gesture navigation. The Android **Back** gesture closes sheets, drawers and tools before it leaves the app. Everything runs on the phone except the yt-dlp / FFmpeg / Whisper steps, which are marked **Desktop Only**: the Reel Visualizer still plays gallery videos with speed control, a storyboard and imported captions, OCR has a **Take Photo** button, and outputs can go straight to WhatsApp, Gmail or Classroom with **Share** where the system share sheet is available. PDF thumbnails render one at a time at no more than 2x pixel density so big PDFs don't run the WebView out of memory. The Rust side reports what each build can do through `get_platform_capabilities`.
 
 ### Where your stuff is saved
 
@@ -85,7 +86,8 @@ The phone layout uses a top bar and a bottom navigation bar (Home, PDF, QR, Imag
 - **No account, no telemetry, no analytics, no cloud.**
 - PDFs, images, OCR, clipboard history and every conversion run **on your device**. Files are never uploaded anywhere.
 - The OCR engine and language data, PDF engine and fonts ship inside the app, so everything works with Wi-Fi off.
-- The app only touches the network when you explicitly ask it to: downloading media from a link, or sending a request from API Lab.
+- The app only touches the network for things you ask for (downloading media from a link, a one-time Whisper model download, a request from API Lab) and for the update check, which reads GitHub Releases and sends nothing about you.
+- Reel transcripts are generated **on your device** (captions or local Whisper). The **AI digest** is only copied to your clipboard; nothing is sent to an AI service unless you paste it there yourself.
 
 ---
 
@@ -132,7 +134,7 @@ Optional repository secrets:
 
 ### In-app updates
 
-The desktop app checks `https://github.com/MehulK-techie/Mk-toolbox/releases/latest/download/latest.json` a few seconds after launch (and every 6 hours), and offers **Check for Updates** in the sidebar footer, under **Binaries**. When a newer release exists it turns into **Update Available (vX.Y.Z) — Restart to Apply**: one click downloads the installer, verifies its signature, installs it and relaunches. The check runs in Rust through Tauri's updater plugin, which is loaded on demand, so cold start is unaffected. Android updates still come from a new `.apk`.
+The desktop app checks `https://github.com/MehulK-techie/Mk-toolbox/releases/latest/download/latest.json` 8 seconds after launch (and every 6 hours) and shows a small update pill only when something newer exists. **Check for Updates** (Settings → Updates and the sidebar footer) always ends in a visible state: *Checking for updates…*, *Update Available: vX.Y.Z* with release notes and **Download & Restart**, *You're on the latest version*, or *Update check failed: reason* with **Open GitHub Releases ↗**. On Android, in a browser, or when a build can't use the updater (unsigned dev builds), the app asks the public GitHub Releases API instead, compares versions and links the matching `.apk` / installer directly. When a newer release exists it turns into **Update Available (vX.Y.Z) — Restart to Apply**: one click downloads the installer, verifies its signature, installs it and relaunches. The check runs in Rust through Tauri's updater plugin, which is loaded on demand, so cold start is unaffected. Android updates still come from a new `.apk`.
 
 Every release publishes `latest.json`. To make updates install in-app, sign them once:
 
@@ -154,7 +156,7 @@ src/                     React + TypeScript UI
   modules/<tool>/        one folder per module (pdf, qr, image, ocr, media, dev, clipboard, …)
   lib/                   PDF, OCR, QR rendering, clipboard, theme, routing, helpers
 src-tauri/               Rust backend (Tauri v2)
-  src/commands/          yt-dlp, ffmpeg, OCR, HTTP client, file store…
+  src/commands/          yt-dlp, ffmpeg, Reel Visualizer + Whisper, OCR, HTTP client, file store…
   src/commands/mobile/   Android stand-ins for desktop-only commands
 scripts/                 asset copy + sidecar download
 ```

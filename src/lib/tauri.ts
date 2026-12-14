@@ -203,3 +203,30 @@ export async function fileToTempPath(file: File): Promise<string> {
 
 /** True for files created by fileToTempPath (outputs should not go next to them). */
 export const isTempCopy = (path: string) => /[\\/]mk-toolbox[\\/][0-9a-z]+-[^\\/]+$/.test(path) && /te?mp/i.test(path);
+
+/**
+ * True where the Web Share API can send files (Chrome on Android, Safari,
+ * Edge/Chrome on Windows). Android's System WebView (the APK) has no Web
+ * Share, so there the buttons fall back to saving the file.
+ */
+export function canShareFiles(): boolean {
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false;
+  try {
+    return navigator.canShare({ files: [new File(['x'], 'x.txt', { type: 'text/plain' })] });
+  } catch {
+    return false;
+  }
+}
+
+/** Open the system share sheet (WhatsApp, Gmail, Classroom…). Resolves false if the user cancelled. */
+export async function shareFile(name: string, data: Uint8Array | Blob | string, type: string): Promise<boolean> {
+  const blob = data instanceof Blob ? data : new Blob([typeof data === 'string' ? data : (data as Uint8Array<ArrayBuffer>)], { type });
+  const file = new File([blob], name, { type });
+  try {
+    await navigator.share({ files: [file], title: name });
+    return true;
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') return false;
+    throw e;
+  }
+}

@@ -70,15 +70,32 @@ export async function renderPage(page: PDFPageProxy, scale: number, rotation = 0
   return canvas;
 }
 
+/**
+ * Pixel density for canvases (PDF pages, QR previews). Capped at 2: a 3x/4x
+ * phone screen would otherwise allocate 2-4x the memory for no visible gain,
+ * and large multi-page PDFs can run the Android WebView out of memory.
+ */
+export const renderDpr = () => Math.min(typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1, 2);
+
+// Thumbnails render one at a time: dozens of pages scrolled into view at
+// once would otherwise decode in parallel and spike memory on phones.
+let thumbQueue: Promise<unknown> = Promise.resolve();
+
 /** Render a page so that its longest side is `px` pixels; returns a data URL. */
-export async function thumbnail(doc: PDFDocumentProxy, pageNo: number, px = 220): Promise<string> {
-  const page = await doc.getPage(pageNo);
-  const vp = page.getViewport({ scale: 1 });
-  const scale = px / Math.max(vp.width, vp.height);
-  const canvas = await renderPage(page, scale * (window.devicePixelRatio > 1 ? 1.5 : 1));
-  const url = canvas.toDataURL('image/jpeg', 0.82);
-  page.cleanup();
-  return url;
+export function thumbnail(doc: PDFDocumentProxy, pageNo: number, px = 220): Promise<string> {
+  const job = thumbQueue.then(async () => {
+    const page = await doc.getPage(pageNo);
+    const vp = page.getViewport({ scale: 1 });
+    const scale = px / Math.max(vp.width, vp.height);
+    const canvas = await renderPage(page, scale * Math.min(renderDpr(), 1.5));
+    const url = canvas.toDataURL('image/jpeg', 0.82);
+    // Release the bitmap right away instead of waiting for GC.
+    canvas.width = canvas.height = 0;
+    page.cleanup();
+    return url;
+  });
+  thumbQueue = job.catch(() => {});
+  return job;
 }
 
 export function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {

@@ -80,6 +80,7 @@ export function actionsFor(kind: Kind, count: number): RouteAction[] {
       ];
     case 'video':
       return [
+        a({ id: 'reel', label: count > 1 ? `Visualize ${count} videos` : 'Play & transcribe', hint: 'Storyboard, transcript, digest', module: 'reel', tool: 'visualize', target: 'reel' }),
         a({ id: 'trim', label: 'Trim', hint: 'Cut a clip', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'trim' }, single: true, desktopOnly: true }),
         a({ id: 'compress', label: 'Compress video', hint: 'H.264, smaller', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'compress' }, single: true, desktopOnly: true }),
         a({ id: 'gif', label: 'Make a GIF', hint: 'Short loop', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'gif' }, single: true, desktopOnly: true }),

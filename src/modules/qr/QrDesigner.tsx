@@ -6,6 +6,7 @@ import { useIntent } from '../../lib/nav';
 import { readClipboardImage } from '../../lib/clipboardImage';
 import { writeImageBlob } from '../../lib/clipboard';
 import { revealPath, saveBytes } from '../../lib/tauri';
+import { ShareButton } from '../../components/Share';
 import { errMsg } from '../../lib/format';
 import {
   buildPayload,
@@ -231,6 +232,7 @@ export default function QrDesigner() {
         <Button className="col-span-2" disabled={!result} icon={<FileCode2 className="size-3.5" />} onClick={() => void saveSvg()}>
           Download SVG (vector)
         </Button>
+        <ShareButton className="col-span-2" disabled={!result} label="Share PNG" file={async () => (result ? { name: `${fileBase}.png`, data: await svgToPng(result.svg, result.width, result.height, 1024), type: 'image/png' } : null)} />
       </div>
     </div>
   );

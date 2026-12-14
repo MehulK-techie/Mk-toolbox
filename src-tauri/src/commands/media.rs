@@ -164,7 +164,7 @@ pub async fn inspect_url(url: String) -> Result<MediaInfo, String> {
 pub struct DownloadRequest {
     id: String,
     url: String,
-    /// "best" | "1080" | "datasaver" | "mp3" | "opus" | "gif" | "subs" | "format"
+    /// "best" | "1080" | "datasaver" | "mp3" | "m4a" | "wav" | "opus" | "gif" | "subs" | "reel" | "format"
     preset: String,
     output_dir: String,
     playlist: bool,
@@ -173,7 +173,13 @@ pub struct DownloadRequest {
     /// Optional clip range ("HH:MM:SS" or seconds): only this section is downloaded.
     section_start: Option<String>,
     section_end: Option<String>,
+    /// Read login cookies from a local browser profile (`--cookies-from-browser`)
+    /// so that login-gated Reels / posts download.
+    cookies_browser: Option<String>,
 }
+
+/// Browsers yt-dlp can read cookies from (validated: the value becomes an argument).
+const COOKIE_BROWSERS: &[&str] = &["chrome", "edge", "firefox", "brave", "chromium", "opera", "vivaldi", "safari"];
 
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
@@ -234,6 +240,23 @@ fn preset_args(req: &DownloadRequest) -> Result<Vec<String>, String> {
         "gif" => v(&["-f", "bv*[height<=480]/b[height<=480]/bv*/b", "--recode-video", "gif"]),
         "mp3" => v(&["-x", "--audio-format", "mp3", "--audio-quality", "320K"]),
         "opus" => v(&["-x", "--audio-format", "opus", "--audio-quality", "0"]),
+        "m4a" => v(&["-f", "ba[ext=m4a]/ba/b", "-x", "--audio-format", "m4a", "--audio-quality", "0"]),
+        "wav" => v(&["-x", "--audio-format", "wav"]),
+        // Reel Visualizer: a light, widely playable MP4 plus every caption
+        // track (uploaded or auto-generated) and info.json for the digest.
+        "reel" => v(&[
+            "-f",
+            "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/bv*[height<=720]+ba/b[height<=720]/b",
+            "--merge-output-format",
+            "mp4",
+            "--write-info-json",
+            "--write-subs",
+            "--write-auto-subs",
+            "--sub-langs",
+            "en.*,hi.*,-live_chat",
+            "--sub-format",
+            "vtt/srt/best",
+        ]),
         // Subtitles only (uploaded, else auto-generated), converted to .srt;
         // a plain-text transcript is written next to each file afterwards.
         "subs" => v(&[
@@ -288,7 +311,9 @@ pub async fn start_download(app: AppHandle, jobs: State<'_, Jobs>, req: Download
         "--print".into(),
         format!("after_move:{FILE_PREFIX}%(filepath)s"),
     ];
-    if req.playlist {
+    if req.preset == "reel" {
+        args.extend(["--no-playlist".into(), "-o".into(), "%(id).80B.%(ext)s".into()]);
+    } else if req.playlist {
         args.extend([
             "--yes-playlist".into(),
             "-o".into(),
@@ -297,8 +322,15 @@ pub async fn start_download(app: AppHandle, jobs: State<'_, Jobs>, req: Download
     } else {
         args.extend(["--no-playlist".into(), "-o".into(), "%(title).180B [%(id)s].%(ext)s".into()]);
     }
-    if req.preset != "subs" {
+    if req.preset != "subs" && req.preset != "reel" {
         args.push("--embed-metadata".into());
+    }
+    if let Some(browser) = req.cookies_browser.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+        let browser = browser.to_ascii_lowercase();
+        if !COOKIE_BROWSERS.contains(&browser.as_str()) {
+            return Err(format!("Unsupported browser for cookies: {browser}"));
+        }
+        args.extend(["--cookies-from-browser".into(), browser]);
     }
     if let Some(ff) = resolve_binary("ffmpeg") {
         args.push("--ffmpeg-location".into());

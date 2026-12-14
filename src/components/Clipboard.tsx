@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   FileJson,
+  Film,
   Image as ImageIcon,
   KeyRound,
   Link2,
@@ -72,7 +73,12 @@ export function clipActions(item: ClipItem, nav: NavApi, onError: (m: string) =>
     case 'url':
       return [
         { id: 'qr', label: 'Generate QR', icon: <QrCode className={ic} />, run: () => nav.go('qr', 'make', { mode: 'url', url: text }) },
-        ...(hasModule('media') ? [{ id: 'media', label: 'Download Media', icon: <Download className={ic} />, run: () => nav.go('media', 'download', { url: text }) }] : []),
+        ...(hasModule('media')
+          ? [
+              { id: 'media', label: 'Download Media', icon: <Download className={ic} />, run: () => nav.go('media', 'download', { url: text }) },
+              { id: 'reel', label: 'Visualize Reel', icon: <Film className={ic} />, run: () => nav.go('reel', 'visualize', { url: text }) },
+            ]
+          : []),
         { id: 'open', label: 'Open link', icon: <ExternalLink className={ic} />, run: () => void openExternal(text) },
       ];
     case 'image':
@@ -88,7 +94,7 @@ export function clipActions(item: ClipItem, nav: NavApi, onError: (m: string) =>
         },
         {
           id: 'compress',
-          label: 'Compress / Convert Image',
+          label: 'Compress to KB',
           icon: <Minimize2 className={ic} />,
           run: withFile((f) => {
             sendFiles('image:compress', [f]);

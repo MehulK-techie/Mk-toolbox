@@ -7,6 +7,7 @@ import { hasModule, MODULES, NavCtx, type Intent, type ModuleId, type NavApi } f
 import { SystemProvider } from './lib/system';
 import { UpdatesProvider } from './lib/updates';
 import { useThemeSync } from './lib/theme';
+import { useBackHandler } from './lib/back';
 import { useIsMobile } from './lib/useMobile';
 
 // Each module is its own chunk; once opened it stays mounted (hidden) so that
@@ -18,6 +19,7 @@ const views: Record<ModuleId, ComponentType> = {
   image: lazy(() => import('./modules/image/ImageStudio')),
   ocr: lazy(() => import('./modules/ocr/OcrTool')),
   media: lazy(() => import('./modules/media/MediaStudio')),
+  reel: lazy(() => import('./modules/reel/ReelVisualizer')),
   dev: lazy(() => import('./modules/dev/DevKnife')),
   clipboard: lazy(() => import('./modules/clipboard/ClipboardModule')),
   whiteboard: lazy(() => import('./modules/whiteboard/Whiteboard')),
@@ -111,6 +113,13 @@ export default function App() {
       window.removeEventListener('drop', stop);
     };
   }, []);
+
+  // Android Back: overlays first (they register their own handlers), then a
+  // tool returns to Home, and only Home lets Back leave the app.
+  useBackHandler(module !== 'home', () => go('home'));
+  useBackHandler(palette, () => setPalette(false));
+  useBackHandler(clipOpen, () => setClipOpen(false));
+  useBackHandler(moreOpen, () => setMoreOpen(false));
 
   const navApi = useMemo<NavApi>(() => ({ module, tools, intent, go }), [module, tools, intent, go]);
   const openPalette = useCallback(() => setPalette(true), []);

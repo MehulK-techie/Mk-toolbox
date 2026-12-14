@@ -1,6 +1,6 @@
 mod commands;
 
-use commands::{api, ffmpeg, jobs::Jobs, media, ocr, store, system};
+use commands::{api, ffmpeg, jobs::Jobs, media, ocr, reel, store, system};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -20,6 +20,7 @@ pub fn run() {
         .manage(Jobs::default())
         .invoke_handler(tauri::generate_handler![
             system::check_binaries,
+            system::get_platform_capabilities,
             system::launch_localsend,
             system::default_output_dir,
             system::ensure_dir,
@@ -36,6 +37,13 @@ pub fn run() {
             ffmpeg::probe_media,
             ffmpeg::start_ffmpeg_job,
             ocr::ocr_native,
+            reel::reel_cache_dir,
+            reel::reel_collect,
+            reel::reel_frames,
+            reel::extract_embedded_subs,
+            reel::whisper_status,
+            reel::whisper_download_model,
+            reel::transcribe_media,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MK Toolbox");

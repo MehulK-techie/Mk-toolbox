@@ -11,5 +11,7 @@ pub mod ffmpeg;
 pub mod media;
 #[cfg_attr(mobile, path = "mobile/ocr.rs")]
 pub mod ocr;
+#[cfg_attr(mobile, path = "mobile/reel.rs")]
+pub mod reel;
 #[cfg(desktop)]
 pub mod proc;

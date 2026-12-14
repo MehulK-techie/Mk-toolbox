@@ -8,7 +8,7 @@ import { setThemePref, useThemePref, type ThemePref } from '../../lib/theme';
 import { useUpdates } from '../../lib/updates';
 import { RELEASES_URL } from '../../lib/updater';
 import { api, copyText, isTauri, openExternal } from '../../lib/tauri';
-import { errMsg } from '../../lib/format';
+import { errMsg, formatBytes } from '../../lib/format';
 import { isAndroid, kbdLabel, shortcut } from '../../lib/platform';
 
 function Section({ id, icon, title, children, desc }: { id: string; icon: ReactNode; title: string; desc?: string; children: ReactNode }) {
@@ -71,49 +71,72 @@ function Appearance() {
 }
 
 function Updates() {
-  const { supported, state, check, apply } = useUpdates();
+  const { inApp, state, check, apply } = useUpdates();
   const checking = state.kind === 'checking';
+  const openReleases = () => void openExternal(`${RELEASES_URL}/latest`);
   return (
     <Section id="updates" icon={<ArrowUpCircle className="size-4" />} title="Updates" desc={`You're on MK Toolbox v${__APP_VERSION__}.`}>
-      {!supported ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-muted">
-          <span>{isAndroid ? 'Android updates ship as a new APK on GitHub Releases.' : 'In-app updates work in the desktop app.'}</span>
-          <Button size="sm" icon={<ExternalLink className="size-3.5" />} onClick={() => void openExternal(`${RELEASES_URL}/latest`)}>
-            Open releases
-          </Button>
-        </div>
-      ) : state.kind === 'available' || state.kind === 'installing' ? (
-        <div className="flex flex-col gap-3 rounded-xl border border-accent/25 bg-accent/[0.07] p-3.5">
+      {state.kind === 'available' || state.kind === 'installing' ? (
+        <div data-testid="update-available" className="flex flex-col gap-3 rounded-xl border border-accent/25 bg-accent/[0.07] p-3.5">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="accent">New</Badge>
-            <span className="text-[13px] font-medium">Version {state.update.version} is available</span>
+            <span className="text-[13px] font-medium">Update Available: v{state.update.version}</span>
+            <span className="font-mono text-[11px] text-subtle">from v{__APP_VERSION__}</span>
           </div>
-          {state.update.notes && <p className="selectable line-clamp-4 text-[12px] whitespace-pre-line text-muted">{state.update.notes}</p>}
+          {state.update.notes && (
+            <div className="selectable max-h-36 overflow-y-auto rounded-lg border border-line bg-bg/60 px-3 py-2 text-[12px] whitespace-pre-line text-muted">{state.update.notes}</div>
+          )}
           {state.kind === 'installing' ? (
             <div className="flex flex-col gap-1.5">
               <Progress value={(state.progress ?? 0) * 100} indeterminate={state.progress === null} />
               <span className="text-[11.5px] text-subtle">Downloading and verifying… the app restarts when it's done.</span>
             </div>
           ) : (
-            <Button variant="primary" className="self-start" icon={<ArrowUpCircle className="size-4" />} onClick={() => void apply()}>
-              {state.update.signed ? 'Install & Restart' : 'Download from GitHub'}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="primary" icon={<ArrowUpCircle className="size-4" />} onClick={() => void apply()}>
+                {state.update.source === 'native' && state.update.signed ? 'Download & Restart' : state.update.asset ? `Download ${state.update.asset.name.split('.').pop()?.toUpperCase()}` : 'Open release'}
+              </Button>
+              <Button variant="ghost" icon={<ExternalLink className="size-3.5" />} onClick={() => void openExternal(state.update.releaseUrl)}>
+                Release notes ↗
+              </Button>
+            </div>
+          )}
+          {state.update.source === 'github' && state.kind === 'available' && (
+            <p className="text-[11.5px] text-subtle">
+              {isAndroid ? 'Open the downloaded .apk to install over the current app; your data is kept.' : 'This build installs updates manually: run the downloaded installer over the current version.'}
+              {state.update.asset && <span className="font-mono"> ({state.update.asset.name}, {formatBytes(state.update.asset.size)})</span>}
+            </p>
           )}
         </div>
       ) : (
-        <div className="flex flex-wrap items-center gap-3">
-          <Button data-testid="check-updates" icon={checking ? <Spinner className="size-3.5" /> : <RefreshCw className="size-3.5" />} disabled={checking} onClick={() => void check(true)}>
-            {checking ? 'Checking…' : 'Check for Updates'}
-          </Button>
-          {state.kind === 'latest' && (
-            <span className="flex items-center gap-1.5 text-[12.5px] text-ok">
-              <CheckCircle2 className="size-4" /> You're up to date
-            </span>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Button data-testid="check-updates" icon={checking ? <Spinner className="size-3.5" /> : <RefreshCw className="size-3.5" />} disabled={checking} onClick={() => void check(true)}>
+              {checking ? 'Checking for updates...' : 'Check for Updates'}
+            </Button>
+            {state.kind === 'latest' && (
+              <span data-testid="update-latest" className="animate-fade-in flex items-center gap-1.5 rounded-full border border-ok/25 bg-ok/10 px-2.5 py-1 text-[12px] font-medium text-ok">
+                <CheckCircle2 className="size-3.5" /> You're on the latest version (v{__APP_VERSION__})
+              </span>
+            )}
+          </div>
+          {state.kind === 'error' && (
+            <div data-testid="update-error" role="alert" className="animate-fade-in flex flex-wrap items-center gap-3 rounded-xl border border-warn/25 bg-warn/[0.06] px-3.5 py-2.5">
+              <span className="min-w-0 flex-1 text-[12.5px] text-warn">Update check failed: {state.message}</span>
+              <Button size="sm" icon={<ExternalLink className="size-3.5" />} onClick={openReleases}>
+                Open GitHub Releases ↗
+              </Button>
+            </div>
           )}
-          {state.kind === 'error' && <span className="text-[12px] text-warn">Couldn't check: {state.message}</span>}
         </div>
       )}
-      {supported && <p className="text-[11.5px] text-subtle">Checks run quietly in the background every few hours. Updates are verified with a signature before installing.</p>}
+      <p className="text-[11.5px] text-subtle">
+        {inApp
+          ? 'The app checks quietly 8 seconds after launch and every few hours. Updates are verified with a signature before installing.'
+          : isAndroid
+            ? 'The app checks GitHub Releases quietly after launch; Android updates install from the new .apk.'
+            : 'In the desktop app, updates download and install in-app.'}
+      </p>
     </Section>
   );
 }
@@ -223,7 +246,7 @@ const SHORTCUTS: [string, string][] = [
   ['Collapse sidebar', kbdLabel('B')],
   ['Home', kbdLabel('0')],
   ['PDF · QR · Images · OCR · Media', `${kbdLabel('1')} – ${kbdLabel('5')}`],
-  ['Dev Knife · Clipboard · Whiteboard · API', `${kbdLabel('6')} – ${kbdLabel('9')}`],
+  ['Reels · Dev Knife · Clipboard · Whiteboard', `${kbdLabel('6')} – ${kbdLabel('9')}`],
   ['Settings', kbdLabel(',')],
   ['Paste screenshot or link on Home / OCR', kbdLabel('V')],
 ];

@@ -292,10 +292,35 @@
   body { font-size: 14px; }
   .input { @apply h-11 text-[16px]; }
   .textarea { font-size: 14px; }
-  .mobile-touch button:not(.touch-exempt),
-  .mobile-touch [role="button"]:not(.touch-exempt) {
-    min-height: 40px;
+  /* 48px Material touch targets; segmented pills sit inside a 48px-tall group. */
+  .mobile-touch button:not(.touch-exempt):not([role="radio"]),
+  .mobile-touch [role="button"]:not(.touch-exempt),
+  .mobile-touch select,
+  .mobile-touch summary {
+    min-height: 48px;
   }
+  .mobile-touch [role="radiogroup"] { min-height: 44px; }
+  .mobile-touch [role="radio"] { min-height: 40px; }
+  /* No 300ms tap delay, no double-tap zoom on controls. */
+  .mobile-touch button,
+  .mobile-touch a,
+  .mobile-touch input,
+  .mobile-touch label,
+  .mobile-touch [role="button"] {
+    touch-action: manipulation;
+  }
+  /*
+   * Mid-range Android GPUs drop frames compositing stacked blur layers while
+   * scrolling: phones get crisp solid / translucent obsidian surfaces instead.
+   */
+  .mobile-touch *,
+  .mobile-touch ~ *,
+  .mobile-touch ~ * * {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  /* Overscroll glow / pull-to-refresh would fight the bottom sheet gestures. */
+  html, body { overscroll-behavior: none; }
 }
 
 input[type="range"].range {

@@ -8,6 +8,7 @@ import { writeImageBlob } from '../../lib/clipboard';
 import { compressToTarget, type TargetFormat, type TargetResult } from '../../lib/targetSize';
 import { errMsg, formatBytes } from '../../lib/format';
 import { revealPath, safeFileName, saveBytes, stripExt } from '../../lib/tauri';
+import { ShareButton } from '../../components/Share';
 import { isImage } from '../../lib/pdf';
 import { shortcut } from '../../lib/platform';
 
@@ -241,6 +242,7 @@ export default function CompressToSize() {
             <Button size="lg" icon={copied ? <Check className="size-4" /> : <Copy className="size-4" />} disabled={!result || !!busy} onClick={() => void copy()}>
               {copied ? 'Copied ✓' : 'Copy to Clipboard'}
             </Button>
+            <ShareButton size="lg" disabled={!result || !!busy} file={async () => (result ? { name: outName, data: result.bytes, type: result.mime } : null)} />
           </div>
           <p className="flex items-start gap-2 text-[11.5px] text-subtle">
             <Gauge className="mt-0.5 size-3.5 shrink-0" /> Quality is searched first; the photo is only scaled down when even low quality can't fit. EXIF and GPS are removed.
