@@ -3,6 +3,7 @@ import {
   Braces,
   ClipboardList,
   Clapperboard,
+  Film,
   FileStack,
   House,
   Image as ImageIcon,
@@ -15,7 +16,7 @@ import {
 } from 'lucide-react';
 import { isAndroid } from './platform';
 
-export type ModuleId = 'home' | 'pdf' | 'qr' | 'image' | 'ocr' | 'media' | 'dev' | 'clipboard' | 'whiteboard' | 'api' | 'settings';
+export type ModuleId = 'home' | 'pdf' | 'qr' | 'image' | 'ocr' | 'media' | 'reel' | 'dev' | 'clipboard' | 'whiteboard' | 'api' | 'settings';
 export type ModuleGroup = 'home' | 'core' | 'dev' | 'system';
 
 export interface ModuleDef {
@@ -24,7 +25,7 @@ export interface ModuleDef {
   short: string;
   blurb: string;
   icon: LucideIcon;
-  /** Ctrl/⌘ + key */
+  /** Ctrl/⌘ + key ('' = no shortcut, reachable from the palette) */
   key: string;
   group: ModuleGroup;
   tools: { id: string; label: string }[];
@@ -93,7 +94,7 @@ const ALL_MODULES: ModuleDef[] = [
     id: 'media',
     label: 'Media Studio',
     short: 'Media',
-    blurb: 'Download, trim, convert to MP3 or GIF',
+    blurb: 'Download from any site, trim, MP3 or GIF',
     icon: Clapperboard,
     key: '5',
     group: 'core',
@@ -104,12 +105,22 @@ const ALL_MODULES: ModuleDef[] = [
     ],
   },
   {
+    id: 'reel',
+    label: 'Reel Visualizer',
+    short: 'Reels',
+    blurb: 'Player, storyboard, synced transcript, AI digest',
+    icon: Film,
+    key: '6',
+    group: 'core',
+    tools: [{ id: 'visualize', label: 'Visualizer' }],
+  },
+  {
     id: 'dev',
     label: 'Dev Knife',
     short: 'Dev',
     blurb: 'JSON, JWT, diff, regex, encoders, cron, generators',
     icon: Braces,
-    key: '6',
+    key: '7',
     group: 'dev',
     tools: [
       { id: 'auto', label: 'Auto-detect' },
@@ -131,12 +142,12 @@ const ALL_MODULES: ModuleDef[] = [
     short: 'Clipboard',
     blurb: 'Local clipboard history with pins and smart actions',
     icon: ClipboardList,
-    key: '7',
+    key: '8',
     group: 'dev',
     tools: [{ id: 'history', label: 'History' }],
   },
-  { id: 'whiteboard', label: 'Whiteboard', short: 'Board', blurb: 'Sketch diagrams, autosaved locally', icon: PenTool, key: '8', group: 'dev', tools: [{ id: 'canvas', label: 'Whiteboard' }] },
-  { id: 'api', label: 'API Lab', short: 'API', blurb: 'CORS-free HTTP client with history', icon: Send, key: '9', group: 'dev', tools: [{ id: 'lab', label: 'API Lab' }] },
+  { id: 'whiteboard', label: 'Whiteboard', short: 'Board', blurb: 'Sketch diagrams, autosaved locally', icon: PenTool, key: '9', group: 'dev', tools: [{ id: 'canvas', label: 'Whiteboard' }] },
+  { id: 'api', label: 'API Lab', short: 'API', blurb: 'CORS-free HTTP client with history', icon: Send, key: '', group: 'dev', tools: [{ id: 'lab', label: 'API Lab' }] },
   { id: 'settings', label: 'Settings', short: 'Settings', blurb: 'Theme, updates, clipboard privacy', icon: Settings, key: ',', group: 'system', tools: [{ id: 'general', label: 'Settings' }] },
 ];
 
@@ -212,8 +223,13 @@ const ALL_COMMANDS: PaletteCommand[] = [
   t('media', 'download', 'Download 1080p', 'full hd mp4', { preset: '1080' }),
   t('media', 'download', 'Download 720p', 'small mp4 data saver', { preset: '720' }),
   t('media', 'download', 'Download as MP3 320k', 'audio music', { preset: 'mp3' }),
+  t('media', 'download', 'Download as M4A / WAV', 'audio aac lossless', { preset: 'm4a' }),
+  t('media', 'download', 'Download Instagram Reel', 'insta reels post cookies login'),
   t('media', 'download', 'Download as GIF', 'animated clip', { preset: 'gif' }),
   t('media', 'download', 'Download subtitles', 'srt captions transcript', { preset: 'subs' }),
+  t('reel', 'visualize', 'Reel Visualizer', 'reels video player transcript storyboard frames'),
+  t('reel', 'visualize', 'Transcribe video (offline)', 'whisper speech to text captions srt'),
+  t('reel', 'visualize', 'AI summary digest of reels', 'gemini claude prompt summarize transcript'),
   t('media', 'trim', 'Trim video or audio', 'cut clip ffmpeg', { mode: 'trim' }),
   t('media', 'trim', 'Compress video', 'smaller h264', { mode: 'compress' }),
   t('media', 'trim', 'Video to GIF', 'animated', { mode: 'gif' }),

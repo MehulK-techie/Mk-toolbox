@@ -99,7 +99,7 @@ function Watermark({ state }: { state: ReturnType<typeof usePdfFile> }) {
   useEffect(() => {
     const c = overlay.current;
     if (!c || !view) return;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     c.width = view.w * dpr;
     c.height = view.h * dpr;
     const g = c.getContext('2d')!;

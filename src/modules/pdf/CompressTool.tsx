@@ -6,6 +6,7 @@ import { errMsg, formatBytes, savings } from '../../lib/format';
 import { compressPdf, flattenPdf, PRESETS } from '../../lib/pdfCompress';
 import { PDF_FILTER } from '../../lib/pdf';
 import { revealPath, safeFileName, saveBytes, stripExt } from '../../lib/tauri';
+import { ShareButton } from '../../components/Share';
 import { FileCard, PageThumb, PdfLoader, ToolLayout, usePdfFile } from './common';
 import { useInbox } from '../../lib/inbox';
 
@@ -150,6 +151,7 @@ export default function CompressTool() {
           <Button size="lg" icon={<Download className="size-4" />} disabled={!result} onClick={() => void save()}>
             Save result
           </Button>
+          <ShareButton size="lg" disabled={!result} file={async () => (pdf && result ? { name: `${safeFileName(stripExt(pdf.name))}-compressed.pdf`, data: result.bytes, type: 'application/pdf' } : null)} />
         </>
       }
     />

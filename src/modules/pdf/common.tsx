@@ -3,7 +3,7 @@ import type { PageViewport, PDFDocumentProxy } from 'pdfjs-dist';
 import { ChevronLeft, ChevronRight, FileText, Lock, X } from 'lucide-react';
 import { Button, Dropzone, Spinner } from '../../components/ui';
 import { formatBytes, errMsg } from '../../lib/format';
-import { closePdf, isPasswordError, openPdfJs, readFile, renderPage, thumbnail } from '../../lib/pdf';
+import { closePdf, isPasswordError, openPdfJs, readFile, renderDpr, renderPage, thumbnail } from '../../lib/pdf';
 
 export interface LoadedPdf {
   name: string;
@@ -216,7 +216,7 @@ export function usePagePreview(pdf: LoadedPdf | null, pageNo: number, maxW: numb
       // Never wider than the viewport (phones): the page preview must not scroll sideways.
       const fit = Math.min(maxW, Math.max(240, window.innerWidth - 40));
       const scale = Math.min(fit / base.width, 760 / base.height);
-      const canvas = await renderPage(page, scale * 2);
+      const canvas = await renderPage(page, scale * renderDpr());
       const viewport = page.getViewport({ scale });
       if (!cancelled) setView({ url: canvas.toDataURL('image/jpeg', 0.88), w: viewport.width, h: viewport.height, viewport });
       page.cleanup();

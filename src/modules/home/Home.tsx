@@ -54,6 +54,14 @@ const CARDS: { id: ModuleId; chips: Chip[] }[] = [
     ],
   },
   {
+    id: 'reel',
+    chips: [
+      { label: 'Play local video', tool: 'visualize' },
+      { label: 'Transcript', tool: 'visualize' },
+      { label: 'AI digest', tool: 'visualize' },
+    ],
+  },
+  {
     id: 'dev',
     chips: [
       { label: 'JSON', tool: 'json' },
@@ -425,7 +433,7 @@ function ToolCard({ id, chips, delay }: { id: ModuleId; chips: Chip[]; delay: nu
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-[14px] font-semibold tracking-tight">
             <span className="truncate">{m.label}</span>
-            <span className="kbd hidden font-normal md:inline-flex">{kbdLabel(m.key)}</span>
+            {m.key && <span className="kbd hidden font-normal md:inline-flex">{kbdLabel(m.key)}</span>}
           </div>
           <div className="line-clamp-2 text-[12px] text-subtle">{m.blurb}</div>
         </div>

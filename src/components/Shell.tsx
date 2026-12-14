@@ -1,10 +1,10 @@
 import { useEffect, type ReactNode } from 'react';
-import { ArrowUpCircle, ChevronsLeft, ChevronsRight, ClipboardList, ClipboardPaste, LayoutGrid, Search, X } from 'lucide-react';
+import { AlertTriangle, ArrowUpCircle, CheckCircle2, ChevronsLeft, ChevronsRight, ClipboardList, ClipboardPaste, LayoutGrid, Search, X } from 'lucide-react';
 import { MODULES, moduleById, useNav, type ModuleGroup, type ModuleId } from '../lib/nav';
 import { useClipboardState } from '../lib/clipboard';
 import { useUpdates } from '../lib/updates';
 import { kbdLabel, shortcut } from '../lib/platform';
-import { cx, useSlidingIndicator } from './ui';
+import { cx, Spinner, useSlidingIndicator } from './ui';
 
 export const SIDEBAR_EXPANDED = 224;
 export const SIDEBAR_COLLAPSED = 64;
@@ -72,7 +72,7 @@ export function Sidebar({
 
       {/* Footer */}
       <div className="flex shrink-0 flex-col gap-0.5 border-t border-line px-3 py-2">
-        <UpdatePill collapsed={collapsed} labelClass={label} />
+        <UpdateStatus collapsed={collapsed} labelClass={label} />
         <RailButton
           icon={<ClipboardPaste className="size-4" />}
           label="Quick paste"
@@ -135,7 +135,7 @@ function ModuleNav({ collapsed, labelClass }: { collapsed: boolean; labelClass: 
                 type="button"
                 data-active={active}
                 data-testid={`nav-${m.id}`}
-                title={`${m.label} (${shortcut(m.key)})`}
+                title={m.key ? `${m.label} (${shortcut(m.key)})` : m.label}
                 onClick={() => nav.go(m.id)}
                 className={cx('group relative flex h-9 w-full shrink-0 items-center rounded-lg text-[13px] transition-colors', active ? 'text-fg' : 'text-muted hover:bg-ink/[0.035] hover:text-fg')}
               >
@@ -143,7 +143,7 @@ function ModuleNav({ collapsed, labelClass }: { collapsed: boolean; labelClass: 
                   <Icon className={cx('size-4 transition-colors', active ? 'text-accent' : 'text-subtle group-hover:text-muted')} strokeWidth={1.8} />
                 </span>
                 <span className={labelClass}>{m.label}</span>
-                <span className={cx('kbd pointer-events-none mr-2 opacity-0 transition-opacity duration-150', !collapsed && 'group-hover:opacity-100')}>{kbdLabel(m.key)}</span>
+                {m.key && <span className={cx('kbd pointer-events-none mr-2 opacity-0 transition-opacity duration-150', !collapsed && 'group-hover:opacity-100')}>{kbdLabel(m.key)}</span>}
               </button>
             );
           })}
@@ -159,7 +159,7 @@ function ModuleNav({ collapsed, labelClass }: { collapsed: boolean; labelClass: 
               type="button"
               data-active={active}
               data-testid={`nav-${m.id}`}
-              title={`${m.label} (${shortcut(m.key)})`}
+              title={m.key ? `${m.label} (${shortcut(m.key)})` : m.label}
               onClick={() => nav.go(m.id)}
               className={cx('group relative flex h-9 w-full shrink-0 items-center rounded-lg text-[13px] transition-colors', active ? 'text-fg' : 'text-muted hover:bg-ink/[0.035] hover:text-fg')}
             >
@@ -172,6 +172,37 @@ function ModuleNav({ collapsed, labelClass }: { collapsed: boolean; labelClass: 
         })}
       </div>
     </nav>
+  );
+}
+
+/**
+ * Sidebar update row: the update pill when a newer release exists, otherwise
+ * a "Check for updates" row whose icon and label always reflect the result.
+ */
+function UpdateStatus({ collapsed, labelClass }: { collapsed: boolean; labelClass: string }) {
+  const { state, check } = useUpdates();
+  if (state.kind === 'available' || state.kind === 'installing') return <UpdatePill collapsed={collapsed} labelClass={labelClass} />;
+  const [icon, text] =
+    state.kind === 'checking'
+      ? [<Spinner key="s" className="size-4" />, 'Checking for updates...']
+      : state.kind === 'latest'
+        ? [<CheckCircle2 key="c" className="size-4 text-ok" />, `Up to date · v${__APP_VERSION__}`]
+        : state.kind === 'error'
+          ? [<AlertTriangle key="e" className="size-4 text-warn" />, 'Update check failed · retry']
+          : [<ArrowUpCircle key="u" className="size-4" />, 'Check for updates'];
+  return (
+    <button
+      type="button"
+      data-testid="sidebar-check-updates"
+      onClick={() => void check(true)}
+      disabled={state.kind === 'checking'}
+      title={state.kind === 'error' ? `Update check failed: ${state.message}` : text}
+      aria-live="polite"
+      className="group relative flex h-9 w-full shrink-0 items-center rounded-lg text-[13px] text-muted transition-colors hover:bg-ink/[0.045] hover:text-fg disabled:cursor-progress"
+    >
+      <span className="flex w-10 shrink-0 justify-center">{icon}</span>
+      <span className={labelClass}>{text}</span>
+    </button>
   );
 }
 
@@ -208,13 +239,13 @@ export function UpdatePill({ collapsed, labelClass, compact }: { collapsed?: boo
 // ------------------------------------------------------------------ Mobile
 
 const BOTTOM: ModuleId[] = ['home', 'pdf', 'qr', 'image'];
-const MORE: ModuleId[] = ['ocr', 'dev', 'clipboard', 'media', 'whiteboard', 'api', 'settings'];
+const MORE: ModuleId[] = ['ocr', 'reel', 'dev', 'clipboard', 'media', 'whiteboard', 'api', 'settings'];
 
 export function TopBar({ onOpenPalette, onOpenClipboard }: { onOpenPalette: () => void; onOpenClipboard: () => void }) {
   const nav = useNav();
   const m = moduleById(nav.module);
   return (
-    <header data-testid="topbar" className="pt-safe shrink-0 border-b border-line bg-sunken/95 backdrop-blur">
+    <header data-testid="topbar" className="pt-safe shrink-0 border-b border-line bg-sunken">
       <div className="pl-safe pr-safe flex h-14 items-center gap-2 px-3">
         <button type="button" onClick={() => nav.go('home')} className="flex size-11 shrink-0 items-center justify-center rounded-xl" aria-label="Home">
           <img src="/logo.svg" alt="" className="size-7" draggable={false} />
@@ -237,7 +268,7 @@ export function BottomNav({ moreOpen, onMore }: { moreOpen: boolean; onMore: () 
   const inMore = MORE.includes(nav.module);
   const { ref, box } = useSlidingIndicator('[data-active="true"]', `${nav.module}|${moreOpen}`);
   return (
-    <nav data-testid="bottomnav" className="pb-safe shrink-0 border-t border-line bg-sunken/95 backdrop-blur" aria-label="Main">
+    <nav data-testid="bottomnav" className="pb-safe shrink-0 border-t border-line bg-sunken" aria-label="Main">
       <div ref={ref} className="pl-safe pr-safe relative grid h-16 grid-cols-5 px-1">
         {box && (
           <span aria-hidden className="pointer-events-none absolute top-0 left-0 flex justify-center transition-transform duration-300 ease-[var(--ease-shell)]" style={{ ...box, height: 3 }}>

@@ -209,7 +209,7 @@ export default function ApiLab() {
       <ToolHeader title="API Lab" description="Requests go out from the app itself, so there are no CORS errors. History stays on this computer." />
       <div className="flex min-h-0 flex-1">
         {/* History */}
-        <aside className="flex w-[240px] shrink-0 flex-col border-r border-line bg-sunken">
+        <aside className="hidden w-[240px] shrink-0 flex-col border-r border-line bg-sunken md:flex">
           <div className="flex h-10 items-center gap-2 border-b border-line px-3">
             <History className="size-3.5 text-subtle" />
             <span className="label flex-1">History</span>
@@ -255,7 +255,7 @@ export default function ApiLab() {
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Request line */}
           <form
-            className="flex gap-2 border-b border-line p-4"
+            className="flex flex-wrap gap-2 border-b border-line p-4 sm:flex-nowrap"
             onSubmit={(e) => {
               e.preventDefault();
               void send();
@@ -268,7 +268,7 @@ export default function ApiLab() {
               options={(Object.keys(METHOD_TONE) as Method[]).map((m) => ({ value: m, label: <span className={cx('font-mono text-[12px] font-semibold', METHOD_TONE[m])}>{m}</span> }))}
             />
             <input
-              className="input h-8 flex-1 font-mono text-[12.5px]"
+              className="input h-8 min-w-0 flex-1 basis-full font-mono text-[12.5px] sm:basis-auto"
               value={req.url}
               placeholder="https://api.example.com/v1/items"
               spellCheck={false}
@@ -284,9 +284,10 @@ export default function ApiLab() {
 
           <div className="grid min-h-0 flex-1 grid-rows-[minmax(150px,40%)_1fr]">
             {/* Request editor */}
-            <div className="flex min-h-0 flex-col border-b border-line">
-              <div className="flex items-center gap-3 px-4 pt-3">
+            <div className="flex min-h-0 min-w-0 flex-col border-b border-line">
+              <div className="flex min-w-0 items-center gap-3 px-4 pt-3">
                 <Segmented
+                  scroll
                   size="sm"
                   value={tab}
                   onChange={setTab}

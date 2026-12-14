@@ -30,8 +30,8 @@
         "default-src": "'self' customprotocol: asset:",
         "script-src": "'self' 'wasm-unsafe-eval' blob:",
         "worker-src": "'self' blob:",
-        "connect-src": "'self' ipc: http://ipc.localhost blob: data:",
-        "img-src": "'self' asset: http://asset.localhost blob: data: https://i.ytimg.com https://*.ytimg.com https://*.googleusercontent.com https://*.ggpht.com",
+        "connect-src": "'self' ipc: http://ipc.localhost blob: data: https://api.github.com",
+        "img-src": "'self' asset: http://asset.localhost blob: data: https:",
         "style-src": "'self' 'unsafe-inline'",
         "font-src": "'self' data:",
         "media-src": "'self' blob: asset: http://asset.localhost"
@@ -70,7 +70,7 @@
     "license": "MIT",
     "copyright": "MK Toolbox contributors",
     "shortDescription": "Offline PDF, media, image, QR, OCR and developer toolbox for Windows, macOS, Linux and Android",
-    "longDescription": "MK Toolbox is a fast, offline-first utility suite: a zero-upload PDF studio with Markdown to PDF, a bundled yt-dlp/FFmpeg media downloader and trimmer, an image optimizer and QR studio, offline OCR for screenshots and scanned PDFs, a whiteboard, a CORS-free API lab, developer tools and a Markdown scratchpad.",
+    "longDescription": "MK Toolbox is a fast, offline-first utility suite: a zero-upload PDF studio with Markdown to PDF, a bundled yt-dlp/FFmpeg media downloader and trimmer, an image optimizer and QR studio, offline OCR for screenshots and scanned PDFs, a whiteboard, a CORS-free API lab, a Reel visualizer with offline transcripts and developer tools.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

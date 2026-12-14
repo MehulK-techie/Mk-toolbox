@@ -6,6 +6,9 @@ import {
   Captions,
   CheckCircle2,
   ChevronDown,
+  Clapperboard,
+  Cookie,
+  ExternalLink,
   ClipboardPaste,
   Download,
   Film,
@@ -21,8 +24,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Badge, Button, CopyButton, cx, IconButton, Progress, Switch, useToast } from '../../components/ui';
-import { useIntent } from '../../lib/nav';
+import { Badge, Button, CopyButton, cx, IconButton, Progress, Select, Switch, useToast } from '../../components/ui';
+import { useIntent, useNav } from '../../lib/nav';
+import { siteOf } from '../../lib/sites';
 import { INSTALL, installOs, useSystem } from '../../lib/system';
 import { api, getOutputDir, invoke, isTauri, onEvent, pickFolder, revealPath } from '../../lib/tauri';
 import { errMsg, formatBytes, formatDuration, formatSpeed, toTimestamp, uid } from '../../lib/format';
@@ -69,7 +73,7 @@ interface ProgressEvent {
   message: string | null;
 }
 
-type Preset = 'best' | '1080' | 'datasaver' | 'mp3' | 'opus' | 'gif' | 'subs' | 'format';
+type Preset = 'best' | '1080' | 'datasaver' | 'mp3' | 'm4a' | 'wav' | 'opus' | 'gif' | 'subs' | 'format';
 
 interface QueueItem extends Partial<ProgressEvent> {
   id: string;
@@ -89,13 +93,27 @@ const PRESETS: { id: Exclude<Preset, 'format'>; title: string; sub: string; icon
   { id: '1080', title: '1080p', sub: 'Full HD · MP4', icon: Film, flags: '-f "bv*[height<=1080]+ba/b[height<=1080]"' },
   { id: 'datasaver', title: '720p', sub: 'Data saver · MP4', icon: Gauge, flags: '-f "bv*[height<=720]+ba/b[height<=720]"' },
   { id: 'mp3', title: 'MP3 320k', sub: 'Audio only', icon: Music, flags: '-x --audio-format mp3 --audio-quality 320K' },
-  { id: 'opus', title: 'Opus', sub: 'Best audio', icon: Music, flags: '-x --audio-format opus' },
+  { id: 'm4a', title: 'M4A', sub: 'Audio · AAC', icon: Music, flags: '-x --audio-format m4a' },
+  { id: 'wav', title: 'WAV', sub: 'Audio · lossless', icon: Music, flags: '-x --audio-format wav' },
   { id: 'gif', title: 'GIF', sub: 'Short clip, 480p', icon: ImageIcon, flags: '--recode-video gif' },
   { id: 'subs', title: 'Subtitles', sub: '.srt + transcript .txt', icon: Captions, flags: '--skip-download --write-subs --write-auto-subs --convert-subs srt' },
 ];
 
-const PRESET_LABEL: Record<Preset, string> = { best: 'Best MP4', '1080': '1080p MP4', datasaver: '720p MP4', mp3: 'MP3 320k', opus: 'Opus', gif: 'GIF', subs: 'Subtitles', format: 'Custom' };
-const INTENT_PRESET: Record<string, Preset> = { best: 'best', '1080': '1080', '720': 'datasaver', datasaver: 'datasaver', mp3: 'mp3', opus: 'opus', gif: 'gif', subs: 'subs' };
+const PRESET_LABEL: Record<Preset, string> = { best: 'Best MP4', '1080': '1080p MP4', datasaver: '720p MP4', mp3: 'MP3 320k', m4a: 'M4A', wav: 'WAV', opus: 'Opus', gif: 'GIF', subs: 'Subtitles', format: 'Custom' };
+const INTENT_PRESET: Record<string, Preset> = { best: 'best', '1080': '1080', '720': 'datasaver', datasaver: 'datasaver', mp3: 'mp3', m4a: 'm4a', wav: 'wav', opus: 'opus', gif: 'gif', subs: 'subs' };
+const COOKIE_BROWSERS = ['chrome', 'edge', 'firefox', 'brave'] as const;
+const VIDEO_FILE = /\.(mp4|webm|mkv|mov|m4v)$/i;
+const QUEUE_KEY = 'mk.media.queue';
+
+/** Finished downloads survive restarts; ones that were running come back as interrupted. */
+function loadQueue(): QueueItem[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]') as QueueItem[];
+    return raw.slice(0, 50).map((q) => (['done', 'error', 'cancelled'].includes(q.status) ? q : { ...q, status: 'error', message: 'Interrupted when the app closed' }));
+  } catch {
+    return [];
+  }
+}
 
 const looksLikePlaylist = (url: string) => /[?&]list=/.test(url) || /\/playlist\b/.test(url);
 
@@ -112,7 +130,9 @@ export default function MediaDownloader() {
   const [playlist, setPlaylist] = useState(false);
   const [clip, setClip] = useState<{ on: boolean; start: number; end: number }>({ on: false, start: 0, end: 0 });
   const [outputDir, setOutputDir] = useState(() => localStorage.getItem('mk.media.dir') || '');
-  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [queue, setQueue] = useState<QueueItem[]>(loadQueue);
+  const [cookies, setCookies] = useState(() => localStorage.getItem('mk.media.cookies') || '');
+  const nav = useNav();
   const [showFormats, setShowFormats] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -122,6 +142,12 @@ export default function MediaDownloader() {
   useEffect(() => {
     if (outputDir) localStorage.setItem('mk.media.dir', outputDir);
   }, [outputDir]);
+  useEffect(() => localStorage.setItem('mk.media.cookies', cookies), [cookies]);
+  useEffect(() => {
+    // Throttled by React batching; progress ticks only touch running items.
+    const t = window.setTimeout(() => localStorage.setItem(QUEUE_KEY, JSON.stringify(queue.slice(0, 50))), 400);
+    return () => window.clearTimeout(t);
+  }, [queue]);
 
   useEffect(() => {
     if (!intent) return;
@@ -138,6 +164,7 @@ export default function MediaDownloader() {
 
   useEffect(() => {
     const un = onEvent<ProgressEvent>('download-progress', (e) => {
+      if (e.id.startsWith('reel-')) return; // Reel Visualizer fetches
       setQueue((q) => q.map((it) => (it.id === e.id ? { ...it, ...e, title: e.title ?? it.title } : it)));
       if (e.status === 'done') toast.ok(`Downloaded ${e.title ?? 'media'}`, e.filepath ? { label: 'Show', run: () => void revealPath(e.filepath!) } : undefined);
     });
@@ -197,7 +224,17 @@ export default function MediaDownloader() {
     setQueue((qs) => [q, ...qs.filter((x) => x.id !== item?.id)]);
     try {
       await invoke('start_download', {
-        req: { id: q.id, url: q.url, preset: q.preset, outputDir: q.outputDir, playlist: q.playlist, formatId: q.formatId ?? null, sectionStart: q.section?.[0] ?? null, sectionEnd: q.section?.[1] ?? null },
+        req: {
+          id: q.id,
+          url: q.url,
+          preset: q.preset,
+          outputDir: q.outputDir,
+          playlist: q.playlist,
+          formatId: q.formatId ?? null,
+          sectionStart: q.section?.[0] ?? null,
+          sectionEnd: q.section?.[1] ?? null,
+          cookiesBrowser: cookies || null,
+        },
       });
     } catch (e) {
       setQueue((qs) => qs.map((x) => (x.id === q.id ? { ...x, status: 'error', message: errMsg(e) } : x)));
@@ -265,7 +302,7 @@ export default function MediaDownloader() {
               <input
                 ref={inputRef}
                 className="input h-12 rounded-xl pl-9 text-[14px]"
-                placeholder="https://www.youtube.com/watch?v=…"
+                placeholder="Paste any video link: YouTube, Instagram Reel, X, Reddit, Vimeo, .mp4, .m3u8…"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 onPaste={(e) => {
@@ -308,13 +345,19 @@ export default function MediaDownloader() {
                   {info.uploadDate && <span className="text-subtle">· {info.uploadDate.replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')}</span>}
                 </div>
                 <div className="mt-auto flex flex-wrap gap-1.5">
+                  <SiteBadge url={info.webpageUrl} />
+                  {[...new Set(info.formats.map((f) => f.height).filter((h): h is number => !!h && h >= 240))]
+                    .sort((a, b) => b - a)
+                    .slice(0, 6)
+                    .map((h) => (
+                      <Badge key={h}>{h >= 2160 ? '4K' : `${h}p`}</Badge>
+                    ))}
                   {info.isPlaylist && (
                     <Badge tone="accent">
                       <ListVideo className="size-3" /> Playlist · {info.entryCount ?? '?'} videos
                     </Badge>
                   )}
                   {formats.length > 0 && <Badge>{formats.length} formats</Badge>}
-                  {info.formats.some((f) => (f.height ?? 0) >= 2160) && <Badge tone="ok">4K</Badge>}
                 </div>
               </div>
             </div>
@@ -429,6 +472,13 @@ export default function MediaDownloader() {
           {/* Options */}
           <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel px-4 py-3 md:flex-row md:flex-wrap md:items-center md:gap-x-6">
             <Switch checked={playlist} onChange={setPlaylist} label="Playlist mode" hint="Whole playlist, numbered files" />
+            <div className="flex items-center gap-2">
+              <Switch checked={!!cookies} onChange={(on) => setCookies(on ? 'chrome' : '')} label="Use browser cookies" hint="For login-gated Reels and posts" />
+              {cookies && (
+                <Select<string> value={cookies} onChange={setCookies} className="w-28" options={COOKIE_BROWSERS.map((b) => ({ value: b, label: b[0].toUpperCase() + b.slice(1) }))} />
+              )}
+              {cookies && <Cookie className="size-3.5 shrink-0 text-subtle" aria-hidden />}
+            </div>
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <FolderOpen className="size-4 shrink-0 text-subtle" />
               <span className="selectable min-w-0 flex-1 truncate font-mono text-[11.5px] text-muted" title={outputDir}>
@@ -467,7 +517,13 @@ export default function MediaDownloader() {
             </div>
             {queue.length === 0 && <div className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-[12.5px] text-subtle">Downloads appear here with live speed and ETA.</div>}
             {queue.map((q) => (
-              <QueueRow key={q.id} q={q} onRetry={() => void start(q)} onRemove={() => setQueue((qs) => qs.filter((x) => x.id !== q.id))} />
+              <QueueRow
+                key={q.id}
+                q={q}
+                onRetry={() => void start(q)}
+                onRemove={() => setQueue((qs) => qs.filter((x) => x.id !== q.id))}
+                onVisualize={(path) => nav.go('reel', 'visualize', { path, title: q.title ?? q.label, url: q.url })}
+              />
             ))}
           </div>
         </div>
@@ -476,7 +532,19 @@ export default function MediaDownloader() {
   );
 }
 
-function QueueRow({ q, onRetry, onRemove }: { q: QueueItem; onRetry: () => void; onRemove: () => void }) {
+function SiteBadge({ url }: { url: string }) {
+  const site = siteOf(url);
+  return (
+    <Badge>
+      <span className={cx('size-1.5 rounded-full', site.tone)} />
+      {site.label}
+    </Badge>
+  );
+}
+
+function QueueRow({ q, onRetry, onRemove, onVisualize }: { q: QueueItem; onRetry: () => void; onRemove: () => void; onVisualize: (path: string) => void }) {
+  const toast = useToast();
+  const video = q.filepath && VIDEO_FILE.test(q.filepath) ? q.filepath : null;
   const running = q.status === 'starting' || q.status === 'downloading' || q.status === 'processing';
   const pct = q.percent ?? 0;
   return (
@@ -525,9 +593,21 @@ function QueueRow({ q, onRetry, onRemove }: { q: QueueItem; onRetry: () => void;
           </Button>
         )}
         {q.status === 'done' && (
-          <Button size="sm" icon={<FolderOpen className="size-3.5" />} onClick={() => void revealPath(q.filepath ?? q.outputDir)}>
-            Show in File Manager
-          </Button>
+          <div className="flex flex-wrap justify-end gap-1">
+            {q.filepath && (
+              <Button size="sm" icon={<ExternalLink className="size-3.5" />} onClick={() => void api.openPath(q.filepath!).catch((e) => toast.error(errMsg(e)))}>
+                Open File
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" icon={<FolderOpen className="size-3.5" />} onClick={() => void revealPath(q.filepath ?? q.outputDir)}>
+              Reveal in Folder
+            </Button>
+            {video && (
+              <Button size="sm" variant="ghost" icon={<Clapperboard className="size-3.5" />} onClick={() => onVisualize(video)}>
+                Send to Reel Visualizer
+              </Button>
+            )}
+          </div>
         )}
         {(q.status === 'error' || q.status === 'cancelled') && (
           <Button size="sm" icon={<RotateCw className="size-3.5" />} onClick={onRetry}>

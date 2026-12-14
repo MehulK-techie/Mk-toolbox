@@ -83,6 +83,41 @@ pub async fn check_binaries() -> SystemReport {
     SystemReport { os: std::env::consts::OS, binaries: vec![none("yt-dlp"), none("ffmpeg"), none("tesseract")], localsend: false }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformCapabilities {
+    platform: &'static str,
+    arch: &'static str,
+    supports_yt_dlp: bool,
+    supports_ffmpeg: bool,
+    supports_whisper: bool,
+    supports_updater: bool,
+    app_version: String,
+}
+
+/// What this build can do, so the UI adapts instead of failing: Android has
+/// no child processes (yt-dlp, ffmpeg, whisper) and no in-app updater.
+#[tauri::command]
+pub fn get_platform_capabilities(app: AppHandle) -> PlatformCapabilities {
+    #[cfg(desktop)]
+    let (yt, ff, wh) = (
+        resolve_binary("yt-dlp").is_some(),
+        resolve_binary("ffmpeg").is_some(),
+        super::reel::whisper_binary().is_some(),
+    );
+    #[cfg(mobile)]
+    let (yt, ff, wh) = (false, false, false);
+    PlatformCapabilities {
+        platform: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        supports_yt_dlp: yt,
+        supports_ffmpeg: ff,
+        supports_whisper: wh,
+        supports_updater: cfg!(desktop),
+        app_version: app.package_info().version.to_string(),
+    }
+}
+
 /// How to start LocalSend: a program plus its arguments.
 #[cfg(desktop)]
 fn localsend_candidate() -> Option<(PathBuf, Vec<String>)> {
