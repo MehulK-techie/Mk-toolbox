@@ -5,9 +5,9 @@ import { LazyPanes } from '../../components/LazyPanes';
 import { useNav } from '../../lib/nav';
 
 const TABS = [
-  { value: 'compress', label: 'Compress to Size', icon: <Minimize2 className="size-3.5" />, desc: 'Hit an exact KB limit for college, exam and job portals, with a live before / after.' },
-  { value: 'optimize', label: 'Convert & Resize', icon: <ImageDown className="size-3.5" />, desc: 'Batch convert to WebP, AVIF, JPG, PNG or ICO, resize, and strip EXIF / GPS metadata.' },
-  { value: 'crop', label: 'Crop & Passport', icon: <Crop className="size-3.5" />, desc: 'Crop to any aspect ratio, or passport, visa and signature sizes at 300 DPI.' },
+  { value: 'compress', label: 'Compress to Size', icon: <Minimize2 className="size-3.5" />, desc: 'Get a photo under the KB limit a college, exam or job form asks for.' },
+  { value: 'optimize', label: 'Convert & Resize', icon: <ImageDown className="size-3.5" />, desc: 'Make photos ready for WhatsApp, keep them sharp, or remove the location before sharing.' },
+  { value: 'crop', label: 'Crop & Passport', icon: <Crop className="size-3.5" />, desc: 'Crop to any shape, or to passport, visa and signature sizes.' },
 ] as const;
 type Tab = (typeof TABS)[number]['value'];
 
@@ -23,11 +23,9 @@ export default function ImageStudio() {
   return (
     <>
       <ToolHeader
-        title="Image Studio"
+        title="Images"
         description={
-          <>
-            {TABS.find((t) => t.value === tab)!.desc} <span className="text-subtle">Everything stays on this device.</span>
-          </>
+TABS.find((t) => t.value === tab)!.desc
         }
         tabs={<Segmented scroll value={tab} onChange={(v) => nav.go('image', v)} options={TABS.map(({ value, label, icon }) => ({ value, label, icon }))} />}
       />

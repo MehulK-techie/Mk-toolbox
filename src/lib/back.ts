@@ -41,9 +41,18 @@ export function useBackHandler(active: boolean, close: () => void) {
   useEffect(() => {
     if (!active) return;
     const entry: Entry = { id: nextId++, close: () => ref.current() };
-    stack.push(entry);
-    history.pushState({ mkBack: entry.id }, '');
+    // Push on the next tick: React StrictMode mounts, unmounts and re-mounts
+    // effects synchronously, and a back() racing a pushState could otherwise
+    // pop one entry too many (leaving the app).
+    let pushed = false;
+    const timer = window.setTimeout(() => {
+      stack.push(entry);
+      history.pushState({ mkBack: entry.id }, '');
+      pushed = true;
+    }, 0);
     return () => {
+      window.clearTimeout(timer);
+      if (!pushed) return;
       const i = stack.indexOf(entry);
       if (i < 0) return; // closed by Back: its history entry is already gone
       stack.splice(i, 1);

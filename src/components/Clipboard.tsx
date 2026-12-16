@@ -130,17 +130,17 @@ export function clipActions(item: ClipItem, nav: NavApi, onError: (m: string) =>
         },
       ];
     case 'json':
-      return [{ id: 'dev', label: 'Open in Dev Knife', icon: <Braces className={ic} />, run: () => nav.go('dev', 'json', { text }) }];
+      return [{ id: 'dev', label: 'Open in Developer Utilities', icon: <Braces className={ic} />, run: () => nav.go('dev', 'json', { text }) }];
     case 'jwt':
-      return [{ id: 'dev', label: 'Open in Dev Knife', icon: <KeyRound className={ic} />, run: () => nav.go('dev', 'jwt', { token: text }) }];
+      return [{ id: 'dev', label: 'Open in Developer Utilities', icon: <KeyRound className={ic} />, run: () => nav.go('dev', 'jwt', { token: text }) }];
     case 'base64':
-      return [{ id: 'dev', label: 'Open in Dev Knife', icon: <Braces className={ic} />, run: () => nav.go('dev', 'auto', { text }) }];
+      return [{ id: 'dev', label: 'Open in Developer Utilities', icon: <Braces className={ic} />, run: () => nav.go('dev', 'auto', { text }) }];
     case 'color':
-      return [{ id: 'dev', label: 'Open in Dev Knife', icon: <Palette className={ic} />, run: () => nav.go('dev', 'color', { color: text }) }];
+      return [{ id: 'dev', label: 'Open in Developer Utilities', icon: <Palette className={ic} />, run: () => nav.go('dev', 'color', { color: text }) }];
     default:
       return [
         { id: 'qr', label: 'Make QR', icon: <QrCode className={ic} />, run: () => nav.go('qr', 'make', { mode: 'text', text }) },
-        { id: 'dev', label: 'Inspect in Dev Knife', icon: <Braces className={ic} />, run: () => nav.go('dev', 'auto', { text }) },
+        { id: 'dev', label: 'Inspect in Developer Utilities', icon: <Braces className={ic} />, run: () => nav.go('dev', 'auto', { text }) },
       ];
   }
 }
@@ -238,7 +238,7 @@ export function SmartClipboardBanner({ className }: { className?: string }) {
           <span className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-accent/25 bg-accent/10 text-accent">{KIND_ICON[detected.kind]}</span>
         )}
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-[11px] font-medium tracking-wide text-accent uppercase">
+          <div className="flex items-center gap-2 text-[11.5px] font-medium text-accent">
             <ClipboardList className="size-3" /> {KIND_LABEL[detected.kind]} on your clipboard
           </div>
           <div className="selectable truncate font-mono text-[12px] text-muted">{summary(detected)}</div>
@@ -343,7 +343,7 @@ export function ClipboardHistory({ compact, onAction }: { compact?: boolean; onA
             <ClipboardList className="size-5 text-subtle" />
             <div className="text-[13px] font-medium">{items.length ? 'No matches' : 'Nothing copied yet'}</div>
             <div className="max-w-xs text-[12px] text-subtle">
-              Copy something anywhere, then come back. Links, JSON, tokens, colors and screenshots are recognized. History never leaves this device.
+              Copy something anywhere, then come back. Links, colors and screenshots get one-tap actions.
             </div>
           </div>
         )}

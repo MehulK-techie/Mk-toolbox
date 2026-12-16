@@ -156,7 +156,7 @@ export default function ApiLab() {
 
   const send = async () => {
     if (!req.url.trim()) return;
-    if (!isTauri) return toast.error('API Lab sends requests from the desktop app (no CORS limits there).');
+    if (!isTauri) return toast.error('API Tester sends requests from the desktop app (no CORS limits there).');
     const url = /^https?:\/\//i.test(req.url.trim()) ? req.url.trim() : `https://${req.url.trim()}`;
     const headers: [string, string][] = req.headers.filter((h) => h.on && h.key.trim()).map((h) => [h.key.trim(), h.value]);
     const has = (name: string) => headers.some(([k]) => k.toLowerCase() === name);
@@ -206,7 +206,7 @@ export default function ApiLab() {
 
   return (
     <>
-      <ToolHeader title="API Lab" description="Requests go out from the app itself, so there are no CORS errors. History stays on this computer." />
+      <ToolHeader title="API Tester" description="Send HTTP requests straight from the app, without browser CORS errors." />
       <div className="flex min-h-0 flex-1">
         {/* History */}
         <aside className="hidden w-[240px] shrink-0 flex-col border-r border-line bg-sunken md:flex">
@@ -226,7 +226,7 @@ export default function ApiLab() {
             )}
           </div>
           <div className="flex-1 overflow-y-auto p-1.5">
-            {history.length === 0 && <div className="px-3 py-6 text-center text-[11.5px] text-subtle">Sent requests appear here.</div>}
+            {history.length === 0 && <div className="px-3 py-6 text-center text-[11.5px] text-subtle">No requests yet</div>}
             {history.map((h) => (
               <button
                 key={h.id}
@@ -352,7 +352,7 @@ export default function ApiLab() {
               {busy && !res && (
                 <div className="flex flex-1 items-center justify-center">
                   <div className="h-1 w-48 overflow-hidden rounded-full bg-ink/[0.06]">
-                    <div className="progress-sheen brand-gradient h-full w-full" />
+                    <div className="progress-sheen h-full w-full bg-accent" />
                   </div>
                 </div>
               )}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpCircle, Check, Info, CheckCircle2, ClipboardList, Copy, ExternalLink, Keyboard, Monitor, Moon, Palette, RefreshCw, Send, Sun, Terminal } from 'lucide-react';
+import { ArrowUpCircle, Check, Clapperboard, Code2, Info, CheckCircle2, ClipboardList, Copy, ExternalLink, FileUp, Keyboard, Monitor, Moon, Palette, RefreshCw, Send, Sun, Terminal } from 'lucide-react';
 import { Badge, Button, cx, IconButton, Progress, Segmented, Spinner, Switch, ToolHeader, useToast } from '../../components/ui';
 import { clipboardStore, useClipboardState } from '../../lib/clipboard';
 import { useIntent } from '../../lib/nav';
@@ -10,6 +10,9 @@ import { RELEASES_URL } from '../../lib/updater';
 import { api, copyText, isTauri, openExternal } from '../../lib/tauri';
 import { errMsg, formatBytes } from '../../lib/format';
 import { isAndroid, kbdLabel, shortcut } from '../../lib/platform';
+import { setDevTools, useDevTools } from '../../lib/devmode';
+import { COOKIE_BROWSERS, cookieLabel, setCookiePrefs, useCookiePrefs, type CookieSource } from '../../lib/mediaPrefs';
+import { pickFiles } from '../../lib/tauri';
 
 function Section({ id, icon, title, children, desc }: { id: string; icon: ReactNode; title: string; desc?: string; children: ReactNode }) {
   return (
@@ -28,6 +31,7 @@ function Section({ id, icon, title, children, desc }: { id: string; icon: ReactN
 
 export default function Settings() {
   const intent = useIntent('settings');
+  const dev = useDevTools();
   const scroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -37,13 +41,15 @@ export default function Settings() {
 
   return (
     <>
-      <ToolHeader title="Settings" description="Appearance, updates, clipboard privacy and system tools." />
+      <ToolHeader title="Settings" description="Theme, Developer Tools, updates and clipboard privacy." />
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-5 md:px-6">
           <Appearance />
+          <DeveloperMode />
+          {!isAndroid && <DownloaderPrefs />}
           <Updates />
           <ClipboardPrefs />
-          {!isAndroid && <SystemTools />}
+          {dev && !isAndroid && <SystemTools />}
           {!isAndroid && <Shortcuts />}
           <About />
         </div>
@@ -55,7 +61,7 @@ export default function Settings() {
 function Appearance() {
   const pref = useThemePref();
   return (
-    <Section id="theme" icon={<Palette className="size-4" />} title="Appearance" desc="Dark-first obsidian theme, a crisp light theme, or follow your system.">
+    <Section id="theme" icon={<Palette className="size-4" />} title="Appearance" desc="Daylight, Dark, or match your device.">
       <Segmented<ThemePref>
         full
         value={pref}
@@ -66,6 +72,58 @@ function Appearance() {
           { value: 'system', label: 'System', icon: <Monitor className="size-3.5" /> },
         ]}
       />
+    </Section>
+  );
+}
+
+function DeveloperMode() {
+  const dev = useDevTools();
+  return (
+    <Section id="devtools" icon={<Code2 className="size-4" />} title="Developer Tools" desc="API Tester, Developer Utilities, Whiteboard and system binaries.">
+      <Switch
+        checked={dev}
+        onChange={setDevTools}
+        label="Show Developer Tools"
+        hint={dev ? 'They appear in the sidebar, search and the More menu.' : 'Off keeps the app focused on everyday tasks.'}
+      />
+    </Section>
+  );
+}
+
+/** Login session for the Downloader (Instagram, private posts). */
+function DownloaderPrefs() {
+  const prefs = useCookiePrefs();
+  const toast = useToast();
+  const options: { value: CookieSource; label: string }[] = [{ value: '', label: 'Off' }, ...COOKIE_BROWSERS.map((b) => ({ value: b, label: cookieLabel(b) })), { value: 'file', label: 'cookies.txt' }];
+  return (
+    <Section id="downloader" icon={<Clapperboard className="size-4" />} title="Downloader login" desc="Instagram and private posts need you to be signed in. MK Toolbox can borrow the session from your browser.">
+      <div className="flex flex-col gap-1.5">
+        <span className="label">Use the session from</span>
+        <Segmented<CookieSource> scroll value={prefs.source} onChange={(v) => setCookiePrefs({ source: v })} options={options} />
+      </div>
+      {prefs.source === 'file' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="selectable min-w-0 flex-1 truncate rounded-lg border border-line bg-panel-2 px-2.5 py-1.5 font-mono text-[11.5px] text-muted">{prefs.file || 'No file chosen'}</span>
+          <Button
+            size="sm"
+            icon={<FileUp className="size-3.5" />}
+            onClick={async () => {
+              if (!isTauri) return toast.error('Importing cookies.txt needs the desktop app');
+              const [f] = await pickFiles({ title: 'Choose a cookies.txt file', filters: [{ name: 'cookies.txt', extensions: ['txt'] }] });
+              if (f) setCookiePrefs({ file: f, source: 'file' });
+            }}
+          >
+            Import cookies.txt
+          </Button>
+        </div>
+      )}
+      <p className="text-[11.5px] text-subtle">
+        {prefs.source === 'file'
+          ? 'Export it with a "Get cookies.txt" browser extension while signed in to Instagram.'
+          : prefs.source
+            ? `Stay signed in to Instagram in ${cookieLabel(prefs.source)}. Close ${cookieLabel(prefs.source)} first if a download says the cookie database is locked.`
+            : 'Public videos download without this.'}
+      </p>
     </Section>
   );
 }
@@ -144,7 +202,7 @@ function Updates() {
 function ClipboardPrefs() {
   const { paused, persist, items } = useClipboardState();
   return (
-    <Section id="clipboard" icon={<ClipboardList className="size-4" />} title="Clipboard" desc="History is stored only on this device and never synced or uploaded.">
+    <Section id="clipboard" icon={<ClipboardList className="size-4" />} title="Clipboard" desc="What you copy is kept on this device only.">
       <Switch checked={!paused} onChange={(v) => clipboardStore.setPaused(!v)} label="Track clipboard" hint="Pause to stop recording what you copy (passwords, private notes…)" />
       <Switch checked={persist} onChange={(v) => clipboardStore.setPersist(v)} label="Keep history after restart" hint="Off: history is forgotten when you close the app" />
       <div className="flex items-center gap-3">
@@ -163,7 +221,7 @@ function SystemTools() {
   const [busy, setBusy] = useState(false);
   const os = installOs(report?.os);
   return (
-    <Section id="system" icon={<Terminal className="size-4" />} title="System tools" desc="Media Studio uses yt-dlp and ffmpeg; OCR can use a native Tesseract when installed.">
+    <Section id="system" icon={<Terminal className="size-4" />} title="Binaries" desc="The Downloader uses yt-dlp and ffmpeg; the Text Scanner can use Tesseract when it is installed.">
       <div className="flex items-center justify-between">
         <span className="text-[12px] text-subtle">Bundled sidecars first, then your PATH</span>
         <IconButton label="Re-detect" onClick={() => void refresh()}>
@@ -242,13 +300,13 @@ function InstallCmd({ cmd }: { cmd: string }) {
 
 const SHORTCUTS: [string, string][] = [
   ['Command palette', kbdLabel('K')],
-  ['Clipboard history', shortcut('V', 'shift')],
+  ['Quick paste', shortcut('V', 'shift')],
   ['Collapse sidebar', kbdLabel('B')],
   ['Home', kbdLabel('0')],
-  ['PDF · QR · Images · OCR · Media', `${kbdLabel('1')} – ${kbdLabel('5')}`],
-  ['Reels · Dev Knife · Clipboard · Whiteboard', `${kbdLabel('6')} – ${kbdLabel('9')}`],
+  ['PDFs · QR · Images · Scanner · Downloader', `${kbdLabel('1')} – ${kbdLabel('5')}`],
+  ['Reels · Developer Utilities · Notes · Whiteboard', `${kbdLabel('6')} – ${kbdLabel('9')}`],
   ['Settings', kbdLabel(',')],
-  ['Paste screenshot or link on Home / OCR', kbdLabel('V')],
+  ['Paste a file, picture or link on Home', kbdLabel('V')],
 ];
 
 function Shortcuts() {
@@ -270,7 +328,7 @@ function About() {
   return (
     <Section id="about" icon={<Info className="size-4" />} title="About">
       <p className="text-[12.5px] text-muted">
-        MK Toolbox is an offline-first utility suite for students and developers. PDF, QR, image, OCR and developer tools run entirely on this device.
+        MK Toolbox is a set of everyday file tools for PDFs, photos, videos and notes. Everything except downloading runs without an internet connection.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" icon={<ExternalLink className="size-3.5" />} onClick={() => void openExternal('https://github.com/MehulK-techie/Mk-toolbox')}>

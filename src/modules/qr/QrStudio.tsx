@@ -15,8 +15,8 @@ export default function QrStudio() {
   return (
     <>
       <ToolHeader
-        title="QR Studio"
-        description={tab === 'make' ? 'Branded QR codes with custom dots, eyes, gradients, logos and frames. Verified to scan before you export.' : 'Read any QR code from a screenshot, photo or the clipboard, offline.'}
+        title="QR Codes"
+        description={tab === 'make' ? 'Make a QR for a link, UPI payment or Wi-Fi password. Add a logo or colours if you like; it is checked to scan before you save it.' : 'Read a QR code from a screenshot, a photo or the clipboard.'}
         tabs={
           <Segmented
             value={tab}

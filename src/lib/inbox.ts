@@ -16,6 +16,7 @@ export type InboxTarget =
   | 'image:crop'
   | 'media:trim'
   | 'reel'
+  | 'transcript'
   | 'qr:logo'
   | 'qr:scan'
   | 'ocr'

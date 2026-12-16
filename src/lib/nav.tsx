@@ -1,11 +1,12 @@
 import { createContext, useContext } from 'react';
 import {
   Braces,
-  ClipboardList,
   Clapperboard,
   Film,
   FileStack,
+  FileText,
   House,
+  NotebookPen,
   Image as ImageIcon,
   PenTool,
   QrCode,
@@ -16,7 +17,7 @@ import {
 } from 'lucide-react';
 import { isAndroid } from './platform';
 
-export type ModuleId = 'home' | 'pdf' | 'qr' | 'image' | 'ocr' | 'media' | 'reel' | 'dev' | 'clipboard' | 'whiteboard' | 'api' | 'settings';
+export type ModuleId = 'home' | 'pdf' | 'qr' | 'image' | 'ocr' | 'media' | 'reel' | 'transcript' | 'dev' | 'clipboard' | 'whiteboard' | 'api' | 'settings';
 export type ModuleGroup = 'home' | 'core' | 'dev' | 'system';
 
 export interface ModuleDef {
@@ -34,30 +35,30 @@ export interface ModuleDef {
 }
 
 const ALL_MODULES: ModuleDef[] = [
-  { id: 'home', label: 'Home', short: 'Home', blurb: 'Drop, paste or search anything', icon: House, key: '0', group: 'home', tools: [{ id: 'hub', label: 'Home' }] },
+  { id: 'home', label: 'Home', short: 'Home', blurb: 'Quick tasks and recent files', icon: House, key: '0', group: 'home', tools: [{ id: 'hub', label: 'Home' }] },
   {
     id: 'pdf',
-    label: 'PDF Studio',
-    short: 'PDF',
-    blurb: 'Pages, merge, split, compress, sign, convert',
+    label: 'PDFs',
+    short: 'PDFs',
+    blurb: 'Merge, reorder, shrink, sign and convert PDFs',
     icon: FileStack,
     key: '1',
     group: 'core',
     tools: [
-      { id: 'merge', label: 'Pages & Merge' },
+      { id: 'merge', label: 'Organize & Merge' },
       { id: 'convert', label: 'Convert' },
       { id: 'split', label: 'Split' },
       { id: 'compress', label: 'Compress' },
       { id: 'sign', label: 'Stamp & Sign' },
       { id: 'protect', label: 'Protect' },
-      { id: 'markdown', label: 'MD/HTML → PDF' },
+      { id: 'markdown', label: 'Document to PDF' },
     ],
   },
   {
     id: 'qr',
-    label: 'QR Studio',
+    label: 'QR Codes',
     short: 'QR',
-    blurb: 'Styled QR codes with logos, frames and gradients',
+    blurb: 'Make UPI, Wi-Fi and link QR codes, or scan one',
     icon: QrCode,
     key: '2',
     group: 'core',
@@ -68,9 +69,9 @@ const ALL_MODULES: ModuleDef[] = [
   },
   {
     id: 'image',
-    label: 'Image Studio',
+    label: 'Images',
     short: 'Images',
-    blurb: 'Compress to KB, convert, crop, strip EXIF',
+    blurb: 'Shrink photos for forms, convert, crop, passport size',
     icon: ImageIcon,
     key: '3',
     group: 'core',
@@ -82,23 +83,22 @@ const ALL_MODULES: ModuleDef[] = [
   },
   {
     id: 'ocr',
-    label: 'OCR & Scan',
-    short: 'OCR',
-    blurb: 'Text from screenshots, photos and scanned PDFs',
+    label: 'Photo & PDF Text Scanner',
+    short: 'Scanner',
+    blurb: 'Turn photos, notes and scanned PDFs into editable text',
     icon: ScanText,
     key: '4',
     group: 'core',
-    tools: [{ id: 'ocr', label: 'Text Extractor' }],
+    tools: [{ id: 'ocr', label: 'Text Scanner' }],
   },
   {
     id: 'media',
-    label: 'Media Studio',
-    short: 'Media',
-    blurb: 'Download from any site, trim, MP3 or GIF',
+    label: 'Video Downloader',
+    short: 'Downloader',
+    blurb: 'Save Reels and videos, or just the clip you need',
     icon: Clapperboard,
     key: '5',
     group: 'core',
-    desktopOnly: true,
     tools: [
       { id: 'download', label: 'Download' },
       { id: 'trim', label: 'Trim & Convert' },
@@ -108,15 +108,36 @@ const ALL_MODULES: ModuleDef[] = [
     id: 'reel',
     label: 'Reel Visualizer',
     short: 'Reels',
-    blurb: 'Player, storyboard, synced transcript, AI digest',
+    blurb: 'Watch, skim frames and read the transcript',
     icon: Film,
     key: '6',
     group: 'core',
     tools: [{ id: 'visualize', label: 'Visualizer' }],
   },
   {
+    id: 'transcript',
+    label: 'Transcript Maker',
+    short: 'Transcripts',
+    blurb: 'Turn videos and voice notes into text',
+    icon: FileText,
+    key: '',
+    group: 'core',
+    desktopOnly: true,
+    tools: [{ id: 'make', label: 'Transcripts' }],
+  },
+  {
+    id: 'clipboard',
+    label: 'Quick Notes',
+    short: 'Notes',
+    blurb: 'Jot things down; everything you copy lands here too',
+    icon: NotebookPen,
+    key: '8',
+    group: 'core',
+    tools: [{ id: 'history', label: 'Notes' }],
+  },
+  {
     id: 'dev',
-    label: 'Dev Knife',
+    label: 'Developer Utilities',
     short: 'Dev',
     blurb: 'JSON, JWT, diff, regex, encoders, cron, generators',
     icon: Braces,
@@ -136,19 +157,9 @@ const ALL_MODULES: ModuleDef[] = [
       { id: 'card', label: 'Code Card' },
     ],
   },
-  {
-    id: 'clipboard',
-    label: 'Clipboard',
-    short: 'Clipboard',
-    blurb: 'Local clipboard history with pins and smart actions',
-    icon: ClipboardList,
-    key: '8',
-    group: 'dev',
-    tools: [{ id: 'history', label: 'History' }],
-  },
-  { id: 'whiteboard', label: 'Whiteboard', short: 'Board', blurb: 'Sketch diagrams, autosaved locally', icon: PenTool, key: '9', group: 'dev', tools: [{ id: 'canvas', label: 'Whiteboard' }] },
-  { id: 'api', label: 'API Lab', short: 'API', blurb: 'CORS-free HTTP client with history', icon: Send, key: '', group: 'dev', tools: [{ id: 'lab', label: 'API Lab' }] },
-  { id: 'settings', label: 'Settings', short: 'Settings', blurb: 'Theme, updates, clipboard privacy', icon: Settings, key: ',', group: 'system', tools: [{ id: 'general', label: 'Settings' }] },
+  { id: 'api', label: 'API Tester', short: 'API', blurb: 'Send HTTP requests without CORS errors', icon: Send, key: '', group: 'dev', tools: [{ id: 'lab', label: 'API Tester' }] },
+  { id: 'whiteboard', label: 'Whiteboard', short: 'Board', blurb: 'Sketch diagrams, saved as you go', icon: PenTool, key: '9', group: 'dev', tools: [{ id: 'canvas', label: 'Whiteboard' }] },
+  { id: 'settings', label: 'Settings', short: 'Settings', blurb: 'Theme, Developer Tools, updates', icon: Settings, key: ',', group: 'system', tools: [{ id: 'general', label: 'Settings' }] },
 ];
 
 /** Modules available on this platform (Media Studio needs desktop binaries). */
@@ -156,6 +167,29 @@ export const MODULES: ModuleDef[] = ALL_MODULES.filter((m) => !(isAndroid && m.d
 
 export const moduleById = (id: ModuleId) => MODULES.find((m) => m.id === id) ?? MODULES[0];
 export const hasModule = (id: string): id is ModuleId => MODULES.some((m) => m.id === id);
+export const isDevModule = (id: ModuleId) => moduleById(id).group === 'dev';
+
+/**
+ * Everyday navigation: five places, some holding two related modules that
+ * share a small switcher at the top (Video & Reels, Images & QR, …).
+ */
+export interface Section {
+  id: string;
+  label: string;
+  short: string;
+  icon: LucideIcon;
+  modules: ModuleId[];
+}
+
+export const SECTIONS: Section[] = [
+  { id: 'home', label: 'Home', short: 'Home', icon: House, modules: ['home'] },
+  { id: 'pdf', label: 'PDFs', short: 'PDFs', icon: FileStack, modules: ['pdf'] },
+  { id: 'video', label: 'Video & Reels', short: 'Video', icon: Clapperboard, modules: ['media', 'reel', 'transcript'] },
+  { id: 'images', label: 'Images & QR', short: 'Images', icon: ImageIcon, modules: ['image', 'qr'] },
+  { id: 'text', label: 'Text Scanner & Notes', short: 'Text', icon: ScanText, modules: ['ocr', 'clipboard'] },
+].map((s) => ({ ...s, modules: s.modules.filter(hasModule) as ModuleId[] })).filter((s) => s.modules.length > 0);
+
+export const sectionOf = (id: ModuleId): Section | undefined => SECTIONS.find((s) => s.modules.includes(id));
 
 /** Optional extra instruction carried by a navigation (e.g. preset = mp3). */
 export interface Intent {
@@ -188,6 +222,7 @@ const ALL_COMMANDS: PaletteCommand[] = [
   t('pdf', 'split', 'Split PDF', 'page ranges separate'),
   t('pdf', 'split', 'Split PDF every N pages', 'chunks', { mode: 'chunks' }),
   t('pdf', 'compress', 'Compress PDF', 'reduce size shrink optimize low medium high'),
+  t('pdf', 'compress', 'Shrink PDF under 2 MB', 'portal upload college government form small', { preset: 'portal' }),
   t('pdf', 'compress', 'Grayscale PDF', 'black white mono', { grayscale: '1' }),
   t('pdf', 'convert', 'Images to PDF', 'png jpg webp a4 letter margins', { mode: 'img2pdf' }),
   t('pdf', 'convert', 'PDF to images', 'png jpg webp export render dpi', { mode: 'pdf2img' }),
@@ -217,17 +252,19 @@ const ALL_COMMANDS: PaletteCommand[] = [
   t('image', 'optimize', 'Remove EXIF / GPS', 'metadata privacy location strip'),
   t('image', 'crop', 'Passport size photo', 'crop 35x45 2x2 visa id', { preset: 'passport' }),
   t('image', 'crop', 'Crop image', 'aspect ratio square 16:9'),
-  t('ocr', 'ocr', 'Extract text from image (OCR)', 'screenshot tesseract hindi'),
+  t('ocr', 'ocr', 'Scan photo or notes to text', 'ocr extract screenshot tesseract hindi image'),
   t('ocr', 'ocr', 'OCR scanned PDF', 'pdf scan text recognize searchable'),
   t('media', 'download', 'Download video', 'youtube mp4 yt-dlp 4k best'),
   t('media', 'download', 'Download 1080p', 'full hd mp4', { preset: '1080' }),
   t('media', 'download', 'Download 720p', 'small mp4 data saver', { preset: '720' }),
   t('media', 'download', 'Download as MP3 320k', 'audio music', { preset: 'mp3' }),
   t('media', 'download', 'Download as M4A / WAV', 'audio aac lossless', { preset: 'm4a' }),
+  t('media', 'download', 'Save Instagram Reel or video clip', 'insta reel trim clip part section', { clip: '1' }),
   t('media', 'download', 'Download Instagram Reel', 'insta reels post cookies login'),
   t('media', 'download', 'Download as GIF', 'animated clip', { preset: 'gif' }),
   t('media', 'download', 'Download subtitles', 'srt captions transcript', { preset: 'subs' }),
   t('reel', 'visualize', 'Reel Visualizer', 'reels video player transcript storyboard frames'),
+  t('transcript', 'make', 'Transcript Maker', 'transcribe video audio whisper speech to text captions srt batch'),
   t('reel', 'visualize', 'Transcribe video (offline)', 'whisper speech to text captions srt'),
   t('reel', 'visualize', 'AI summary digest of reels', 'gemini claude prompt summarize transcript'),
   t('media', 'trim', 'Trim video or audio', 'cut clip ffmpeg', { mode: 'trim' }),
@@ -252,11 +289,12 @@ const ALL_COMMANDS: PaletteCommand[] = [
   t('dev', 'cron', 'Cron expression explainer', 'schedule crontab next runs'),
   t('dev', 'color', 'Color converter', 'hex rgb hsl contrast'),
   t('dev', 'card', 'Code screenshot card', 'snippet image share'),
-  t('clipboard', 'history', 'Clipboard history', 'copy paste pins recent'),
+  t('clipboard', 'history', 'Quick Notes', 'note jot write clipboard history copy paste pins recent'),
   t('whiteboard', 'canvas', 'Whiteboard', 'excalidraw draw sketch'),
-  t('api', 'lab', 'API Lab', 'http rest request curl get post'),
+  t('api', 'lab', 'API Tester', 'http rest request curl get post lab'),
   t('settings', 'general', 'Settings', 'preferences'),
   t('settings', 'general', 'Toggle theme', 'dark light system appearance', { section: 'theme' }),
+  t('settings', 'general', 'Developer Tools', 'dev mode advanced api json binaries', { section: 'devtools' }),
   t('settings', 'general', 'Check for Updates', 'version upgrade', { section: 'updates' }),
 ];
 
@@ -270,6 +308,8 @@ export interface NavApi {
 }
 
 export const NavCtx = createContext<NavApi>(null as unknown as NavApi);
+/** The module a view belongs to (lets shared chrome like ToolHeader know where it is). */
+export const ViewCtx = createContext<ModuleId | null>(null);
 export const useNav = () => useContext(NavCtx);
 
 /**

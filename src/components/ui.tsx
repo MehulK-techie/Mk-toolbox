@@ -11,8 +11,11 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Copy, Loader2, Upload, X } from 'lucide-react';
 import { copyText } from '../lib/tauri';
+import { moduleById, sectionOf, useNav, ViewCtx } from '../lib/nav';
+import { useBackHandler } from '../lib/back';
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(' ');
@@ -170,12 +173,12 @@ export function Segmented<T extends string>({
     <div
       ref={ref}
       role="radiogroup"
-      className={cx('relative inline-flex items-center gap-0.5 rounded-[10px] border border-line bg-panel-2 p-0.5', full && 'flex w-full', className)}
+      className={cx('relative inline-flex items-center gap-0.5 rounded-[10px] bg-panel-2 p-0.5', full && 'flex w-full', className)}
     >
       {box && (
         <span
           aria-hidden
-          className="pointer-events-none absolute top-0 left-0 rounded-lg bg-panel-3 shadow-[0_0_0_1px_rgb(255_255_255/0.1),0_1px_3px_rgb(0_0_0/0.5),inset_0_1px_0_rgb(255_255_255/0.06)] transition-[transform,width] duration-300 ease-[var(--ease-out-expo)]"
+          className="pointer-events-none absolute top-0 left-0 rounded-lg bg-panel shadow-[0_0_0_1px_var(--color-line-strong),0_1px_2px_rgb(0_0_0/0.18)] transition-[transform,width] duration-300 ease-[var(--ease-out-expo)]"
           style={box}
         />
       )}
@@ -204,7 +207,46 @@ export function Segmented<T extends string>({
       })}
     </div>
   );
-  return scroll ? <div className="no-scrollbar -mx-1 max-w-full overflow-x-auto px-1 pb-0.5">{group}</div> : group;
+  return scroll ? <ScrollFade>{group}</ScrollFade> : group;
+}
+
+/**
+ * Horizontal scroller with soft edge fades that appear only on the sides that
+ * have more content, so a long tab row never wraps into three lines.
+ */
+export function ScrollFade({ children, className }: { children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ l: false, r: false });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const l = el.scrollLeft > 2;
+      const r = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+      setEdges((e) => (e.l === l && e.r === r ? e : { l, r }));
+    };
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => {
+      el.removeEventListener('scroll', update);
+      ro.disconnect();
+    };
+  }, []);
+  const mask = `linear-gradient(to right, ${edges.l ? 'transparent' : '#000'} 0, #000 ${edges.l ? '28px' : '0'}, #000 calc(100% - ${edges.r ? '28px' : '0px'}), ${edges.r ? 'transparent' : '#000'} 100%)`;
+  return (
+    <div
+      ref={ref}
+      data-fade-left={edges.l || undefined}
+      data-fade-right={edges.r || undefined}
+      className={cx('no-scrollbar -mx-1 max-w-full overflow-x-auto overscroll-x-contain px-1 pb-0.5', className)}
+      style={{ maskImage: mask, WebkitMaskImage: mask, scrollBehavior: 'smooth' }}
+    >
+      {children}
+    </div>
+  );
 }
 
 // ------------------------------------------------------------------ Switch
@@ -418,7 +460,7 @@ export function Progress({ value, tone = 'accent', className, indeterminate }: {
         <div className={cx('absolute inset-y-0 w-1/3 animate-[indeterminate_1.1s_ease-in-out_infinite] rounded-full', colors[tone])} />
       ) : (
         <div
-          className={cx('relative h-full overflow-hidden rounded-full transition-[width] duration-300 ease-out', tone === 'accent' ? 'brand-gradient' : colors[tone])}
+          className={cx('relative h-full overflow-hidden rounded-full transition-[width] duration-300 ease-out', tone === 'accent' ? 'bg-accent' : colors[tone])}
           style={{ width: `${Math.max(0, Math.min(100, value))}%` }}
         >
           {tone === 'accent' && value > 0 && value < 100 && <span className="progress-sheen absolute inset-0" />}
@@ -611,16 +653,44 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 // ------------------------------------------------------------- Page chrome
 
 export function ToolHeader({ title, description, actions, tabs }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; tabs?: ReactNode }) {
+  const view = useContext(ViewCtx);
+  const switched = !!view && (sectionOf(view)?.modules.length ?? 0) > 1;
   return (
     <div className="flex shrink-0 flex-col gap-3 border-b border-line px-4 pt-3 pb-3 md:px-6 md:pt-5 md:pb-4">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1">
-          <h1 className="hidden text-[18px] font-semibold tracking-tight text-fg md:block">{title}</h1>
-          {description && <p className="mt-0.5 line-clamp-2 text-[12.5px] text-muted">{description}</p>}
-        </div>
+      <SectionSwitch />
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 empty:hidden">
+        {(title || description) && (
+          <div className="min-w-0 flex-1">
+            {!switched && <h1 className="hidden text-[18px] font-semibold tracking-tight text-fg md:block">{title}</h1>}
+            {description && <p className="mt-0.5 line-clamp-2 text-[12.5px] text-muted">{description}</p>}
+          </div>
+        )}
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>
-      {tabs}
+      {tabs && <div className="flex min-w-0 [&>*]:min-w-0">{tabs}</div>}
+    </div>
+  );
+}
+
+/** Switches between the modules that share one navigation section (e.g. Images | QR Codes). */
+function SectionSwitch() {
+  const view = useContext(ViewCtx);
+  const nav = useNav();
+  const section = view ? sectionOf(view) : undefined;
+  if (!view || !section || section.modules.length < 2) return null;
+  return (
+    <div data-testid="section-switch" className="-mb-1 flex min-w-0">
+      <Segmented
+        size="sm"
+        scroll
+        value={view}
+        onChange={(m) => nav.go(m)}
+        options={section.modules.map((m) => {
+          const def = moduleById(m);
+          const Icon = def.icon;
+          return { value: m, label: def.label, icon: <Icon className="size-3.5" /> };
+        })}
+      />
     </div>
   );
 }
@@ -630,7 +700,7 @@ export function StatRow({ items }: { items: { label: string; value: ReactNode; t
     <div className="grid gap-px overflow-hidden rounded-lg border border-line bg-line" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0,1fr))` }}>
       {items.map((i) => (
         <div key={i.label} className="flex flex-col gap-0.5 bg-panel px-3 py-2.5">
-          <span className="text-[10.5px] font-medium tracking-wider text-subtle uppercase">{i.label}</span>
+          <span className="text-[11px] font-medium text-subtle">{i.label}</span>
           <span
             className={cx(
               'font-mono text-[14px] tabular-nums',
@@ -687,5 +757,44 @@ export function Workbench({
         <div className={cx('min-h-0 min-w-0 flex-col', tab === 1 ? 'flex' : 'hidden md:flex')}>{right}</div>
       </div>
     </div>
+  );
+}
+
+// ------------------------------------------------------------ Bottom sheet
+
+/** Phone bottom sheet (drag handle, scrim, Android Back closes it). */
+export function BottomSheet({ open, onClose, title, children, testId }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; testId?: string }) {
+  useBackHandler(open, onClose);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  // Portalled: module views animate with transforms, which would otherwise
+  // trap a fixed-position sheet inside the view and under the navigation.
+  return createPortal(
+    <div className="animate-fade-in fixed inset-0 z-[75] bg-black/45" onPointerDown={onClose}>
+      <div
+        role="dialog"
+        aria-label={typeof title === 'string' ? title : undefined}
+        data-testid={testId}
+        onPointerDown={(e) => e.stopPropagation()}
+        className="animate-sheet-up pb-safe absolute inset-x-0 bottom-0 flex max-h-[85vh] flex-col rounded-t-2xl border-t border-line bg-panel"
+      >
+        <span className="mx-auto mt-2 mb-1 block h-1 w-10 shrink-0 rounded-full bg-ink/20" />
+        <div className="flex shrink-0 items-center px-4">
+          <h2 className="flex-1 text-[15px] font-semibold">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="flex size-11 items-center justify-center rounded-xl text-muted">
+            <X className="size-5" />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
+          <div className="flex flex-col gap-5">{children}</div>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }

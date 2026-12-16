@@ -343,6 +343,8 @@ pub struct TranscribeRequest {
     model: Option<String>,
     /// ISO code ("en", "hi") or None for auto-detect.
     language: Option<String>,
+    /// "fast" (base) or "accurate" (small). Overrides `model` when set.
+    quality: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -404,11 +406,19 @@ pub async fn transcribe_media(app: AppHandle, jobs: State<'_, Jobs>, req: Transc
             Engine::WhisperCpp => {
                 let dir = models_dir(&app)?;
                 let installed = installed_models(&dir);
+                let english = matches!(lang, Some("en"));
+                let preference: &[&str] = match req.quality.as_deref() {
+                    Some("accurate") if english => &["small.en", "small", "base.en", "base", "tiny.en", "tiny"],
+                    Some("accurate") => &["small", "base", "tiny", "small.en", "base.en", "tiny.en"],
+                    Some("fast") if english => &["base.en", "base", "tiny.en", "tiny", "small.en", "small"],
+                    Some("fast") => &["base", "tiny", "base.en", "tiny.en", "small", "small.en"],
+                    _ => &["base.en", "base", "small.en", "small", "tiny.en", "tiny"],
+                };
                 let model = req
                     .model
                     .clone()
                     .filter(|m| installed.contains(m))
-                    .or_else(|| ["base.en", "base", "small.en", "small", "tiny.en", "tiny"].iter().map(|m| m.to_string()).find(|m| installed.contains(m)))
+                    .or_else(|| preference.iter().map(|m| m.to_string()).find(|m| installed.contains(m)))
                     .ok_or("Download a Whisper model first (Setup → Download model)")?;
                 // whisper.cpp wants 16 kHz mono WAV.
                 let wav = work.join("audio.wav");
@@ -427,9 +437,14 @@ pub async fn transcribe_media(app: AppHandle, jobs: State<'_, Jobs>, req: Transc
             }
             Engine::FasterWhisper | Engine::OpenAi => {
                 let mut cmd = command(&bin);
-                cmd.arg(&req.path).args(["--model", "base", "--output_format", "srt", "--output_dir"]).arg(&work);
+                let size = if req.quality.as_deref() == Some("accurate") { "small" } else { "base" };
+                cmd.arg(&req.path).args(["--model", size, "--output_format", "srt", "--output_dir"]).arg(&work);
                 if engine == Engine::OpenAi {
                     cmd.args(["--fp16", "False"]);
+                } else {
+                    // faster-whisper: skip silence; int8 on CPU, float16 when an NVIDIA GPU is present.
+                    let gpu = resolve_binary("nvidia-smi").is_some();
+                    cmd.args(["--vad_filter", "True", "--compute_type", if gpu { "float16" } else { "int8" }, "--device", if gpu { "cuda" } else { "cpu" }]);
                 }
                 if let Some(l) = lang {
                     cmd.args(["--language", l]);

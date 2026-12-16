@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PageViewport, PDFDocumentProxy } from 'pdfjs-dist';
-import { ChevronLeft, ChevronRight, FileText, Lock, X } from 'lucide-react';
-import { Button, Dropzone, Spinner } from '../../components/ui';
+import { ChevronLeft, ChevronRight, FileText, Lock, SlidersHorizontal, X } from 'lucide-react';
+import { BottomSheet, Button, Dropzone, Spinner } from '../../components/ui';
+import { useIsMobile } from '../../lib/useMobile';
 import { formatBytes, errMsg } from '../../lib/format';
 import { closePdf, isPasswordError, openPdfJs, readFile, renderDpr, renderPage, thumbnail } from '../../lib/pdf';
 
@@ -56,7 +57,7 @@ export function usePdfFile() {
   return { pdf, pending, loading, error, load, unlock, clear };
 }
 
-export function PdfDrop({ onFile, title = 'Drop a PDF here', subtitle = 'or click to browse — files never leave this computer' }: { onFile: (f: File) => void; title?: string; subtitle?: string }) {
+export function PdfDrop({ onFile, title = 'Drop a PDF here', subtitle = 'or tap to choose a file' }: { onFile: (f: File) => void; title?: string; subtitle?: string }) {
   return <Dropzone accept=".pdf,application/pdf" multiple={false} onFiles={(f) => onFile(f[0])} title={title} subtitle={subtitle} icon={<FileText className="size-4" />} />;
 }
 
@@ -182,11 +183,31 @@ export function PageThumb({ doc, page, rotation = 0, className, px = 200 }: { do
  * (`ready` false) the settings stay hidden and the dropzone gets the stage;
  * they slide in once a file is loaded.
  */
-export function ToolLayout({ main, side, ready = true }: { main: ReactNode; side: ReactNode; ready?: boolean }) {
+export function ToolLayout({ main, side, ready = true, action, status }: { main: ReactNode; side: ReactNode; ready?: boolean; action?: ReactNode; status?: ReactNode }) {
+  const mobile = useIsMobile();
+  const [sheet, setSheet] = useState(false);
   if (!ready)
     return (
       <div className="flex min-h-0 flex-1 overflow-y-auto">
         <div className="m-auto w-full max-w-2xl p-4 md:p-6">{main}</div>
+      </div>
+    );
+  // Phones: the primary button lives in a sticky bar above the navigation, and
+  // the settings open in an Options sheet, so the CTA is always one thumb away.
+  if (mobile && action)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="animate-fade-in min-h-0 flex-1 overflow-y-auto p-4">{main}</div>
+        {status && <div className="shrink-0 border-t border-line bg-bg px-3 pt-2">{status}</div>}
+        <div data-testid="mobile-actionbar" className="pl-safe pr-safe flex shrink-0 items-center gap-2 border-t border-line bg-bg px-3 py-2">
+          <Button size="lg" className="h-12" icon={<SlidersHorizontal className="size-4" />} onClick={() => setSheet(true)} data-testid="options-button">
+            Options
+          </Button>
+          <div className="flex min-w-0 flex-1 flex-col gap-1 [&>button]:h-12 [&>button]:w-full">{action}</div>
+        </div>
+        <BottomSheet open={sheet} onClose={() => setSheet(false)} title="Options" testId="options-sheet">
+          {side}
+        </BottomSheet>
       </div>
     );
   // Container query: on narrow windows (small laptops, split screen) the
@@ -196,7 +217,11 @@ export function ToolLayout({ main, side, ready = true }: { main: ReactNode; side
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @2xl:flex-row @2xl:overflow-hidden">
         <div className="animate-fade-in min-w-0 flex-1 p-4 md:p-6 @2xl:overflow-y-auto">{main}</div>
         <aside className="animate-slide-in shrink-0 border-line bg-sunken p-4 md:p-5 @max-2xl:border-t @2xl:w-[300px] @2xl:overflow-y-auto @2xl:border-l">
-          <div className="flex flex-col gap-5">{side}</div>
+          <div className="flex flex-col gap-5">
+            {side}
+            {action && <div className="flex flex-col gap-2 [&>button]:w-full">{action}</div>}
+            {status}
+          </div>
         </aside>
       </div>
     </div>
