@@ -1,123 +1,224 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Download, FolderOpen, RefreshCw, Wand2 } from 'lucide-react';
-import { Button, CopyButton, IconButton, Progress, useToast } from './ui';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, Check, Cpu, Download, FolderOpen, HardDrive, Settings2, Trash2, Wand2, X, Zap } from 'lucide-react';
+import { Badge, Button, CopyButton, IconButton, Progress, Segmented, Switch, useToast } from './ui';
 import { useCapabilities } from '../lib/capabilities';
-import { formatBytes } from '../lib/format';
-import { invoke, onEvent } from '../lib/tauri';
+import { errMsg, formatBytes } from '../lib/format';
+import { useNav } from '../lib/nav';
+import { revealPath } from '../lib/tauri';
+import { cancelModelDownload, deleteModel, deviceLabel, downloadModel, modelFor, refreshWhisper, selectModel, setEnginePrefs, useWhisper, type EnginePref, type ModelInfo } from '../lib/whisper';
 import { INSTALL_WHISPER, installOs } from '../modules/reel/whisper';
 
-export interface WhisperStatus {
-  engine: string | null;
-  binary: string | null;
-  needsModel: boolean;
-  models: string[];
-  availableModels: [string, number][];
-  modelsDir: string;
-  ffmpeg: boolean;
+/** Load the engine status once per mount (cheap: no model is loaded). */
+function useWhisperStatus() {
+  const w = useWhisper();
+  useEffect(() => {
+    void refreshWhisper();
+  }, []);
+  return w;
 }
 
-
-/** Engine detection, install hint and one-click model download for local Whisper. */
-export function WhisperSetup({ busy = false, onTranscribe, onStatus }: { busy?: boolean; onTranscribe?: () => void; onStatus?: (s: WhisperStatus | null) => void }) {
-  const toast = useToast();
-  const caps = useCapabilities();
-  const [st, setSt] = useState<WhisperStatus | null>(null);
-  const [dl, setDl] = useState<{ model: string; done: number; total: number | null } | null>(null);
-
-  const refresh = useCallback(() => {
-    void invoke<WhisperStatus>('whisper_status')
-      .then(setSt)
-      .catch(() => setSt(null));
-  }, []);
-  useEffect(refresh, [refresh]);
-  useEffect(() => onStatus?.(st), [st, onStatus]);
-
-  useEffect(() => {
-    const un = onEvent<{ id: string; downloaded: number; total: number | null; done: boolean; error: string | null }>('whisper-model-progress', (e) => {
-      if (!e.id.startsWith('whisper-')) return;
-      if (e.done) {
-        setDl(null);
-        if (e.error) toast.error(`Model download failed: ${e.error}`);
-        else {
-          toast.ok('Whisper model ready');
-          refresh();
-        }
-      } else setDl((d) => (d ? { ...d, done: e.downloaded, total: e.total } : d));
-    });
-    return () => void un.then((f) => f());
-  }, [refresh, toast]);
-
-  const download = (model: string) => {
-    setDl({ model, done: 0, total: null });
-    void invoke('whisper_download_model', { id: `whisper-${Date.now().toString(36)}`, model }).catch(() => {});
-  };
-
+/**
+ * Compact engine card for the Transcript Maker and Reel Visualizer: which
+ * engine / model / device will run, and what the first run downloads.
+ */
+export function WhisperSetup({ busy = false, busyLabel, quality = 'fast', onTranscribe }: { busy?: boolean; busyLabel?: string; quality?: 'fast' | 'accurate'; onTranscribe?: () => void }) {
+  const { status: st, prefs, downloads } = useWhisperStatus();
+  const nav = useNav();
   if (!st) return null;
-  const os = installOs(caps?.platform);
-  const ready = !!st.engine && !st.needsModel;
+  const model = modelFor(st, quality);
+  const dl = model && downloads[model.id];
+  const cliMode = prefs.engine === 'cli' || !st.builtin;
+  const blocked = cliMode && !st.cli;
   return (
-    <div className="flex flex-col gap-2.5 rounded-lg border border-line bg-panel-2 p-3">
+    <div data-testid="whisper-setup" className="flex flex-col gap-2 rounded-lg border border-line bg-panel-2 p-3">
       <div className="flex items-center gap-2 text-[12.5px]">
         <Wand2 className="size-4 text-accent" />
-        <span className="flex-1 font-medium">Offline transcript (Whisper)</span>
-        <IconButton label="Re-detect" onClick={refresh}>
-          <RefreshCw className="size-3.5" />
+        <span className="min-w-0 flex-1 truncate font-medium">{cliMode ? (st.cli?.engine ?? 'External Whisper') : `Built-in Whisper · ${model?.label ?? 'Base'}`}</span>
+        <Badge tone={blocked ? 'warn' : 'ok'} className="normal-case">
+          {blocked ? 'Not set up' : deviceLabel(st, cliMode ? { ...prefs, engine: 'cli' } : prefs)}
+        </Badge>
+        <IconButton label="Transcription settings" onClick={() => nav.go('settings', undefined, { section: 'transcription' })}>
+          <Settings2 className="size-3.5" />
         </IconButton>
       </div>
-      {st.engine ? (
-        <span className="text-[11.5px] text-subtle">
-          Found <span className="font-mono text-fg">{st.engine}</span>
-          {st.models.length > 0 && <> · models: {st.models.join(', ')}</>}
-        </span>
+      {dl ? (
+        <>
+          <span className="text-[11.5px] text-muted">
+            Downloading {model?.label} model… {formatBytes(dl.downloaded)}
+            {dl.total ? ` / ${formatBytes(dl.total)}` : ''}
+          </span>
+          <Progress value={dl.percent ?? 0} indeterminate={dl.percent == null} />
+        </>
       ) : (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[11.5px] text-subtle">Install one local engine (one time), then press re-detect:</span>
+        !cliMode &&
+        model &&
+        !model.installed && (
+          <span className="text-[11.5px] text-subtle">
+            The first transcript downloads the {model.label} model ({formatBytes(model.sizeBytes, 0)}) once. After that everything runs offline.
+          </span>
+        )
+      )}
+      {!st.builtin && <span className="text-[11.5px] text-warn">{st.builtinError}. Using an external Whisper instead.</span>}
+      {blocked && <span className="text-[11.5px] text-warn">No external Whisper found. Switch back to Built-in in Settings, or install one.</span>}
+      {!st.ffmpeg && (
+        <span className="flex items-center gap-1.5 text-[11.5px] text-warn">
+          <AlertTriangle className="size-3.5" /> ffmpeg is needed to read audio from videos
+        </span>
+      )}
+      {onTranscribe && (
+        <Button variant="primary" icon={<Wand2 className="size-4" />} loading={busy} disabled={busy || blocked} onClick={onTranscribe}>
+          {busy ? (busyLabel ?? 'Transcribing on this device…') : 'Generate transcript'}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ Settings
+
+/** Settings → Transcription: engine, GPU, presets and the model manager. */
+export function TranscriptionSettings() {
+  const toast = useToast();
+  const caps = useCapabilities();
+  const { status: st, prefs, downloads, loading } = useWhisperStatus();
+  if (!st) return <span className="text-[12px] text-subtle">{loading ? 'Checking the Whisper engine…' : 'Transcription is available in the desktop app.'}</span>;
+  const os = installOs(caps?.platform);
+
+  const run = (p: Promise<unknown>, ok?: string) =>
+    void p.then(
+      () => ok && toast.ok(ok),
+      (e) => {
+        const m = errMsg(e);
+        if (m !== 'Cancelled') toast.error(m);
+      },
+    );
+
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <span className="label">Engine</span>
+        <Segmented<EnginePref>
+          value={prefs.engine}
+          onChange={(engine) => setEnginePrefs({ engine })}
+          options={[
+            { value: 'builtin', label: 'Built-in (recommended)' },
+            { value: 'cli', label: 'External CLI' },
+          ]}
+        />
+        <span className="text-[11.5px] text-subtle">
+          {prefs.engine === 'builtin'
+            ? `whisper.cpp ${st.whisperCpp} runs inside MK Toolbox. Nothing to install.`
+            : st.cli
+              ? `Using ${st.cli.engine} at ${st.cli.binary}`
+              : 'No whisper-cli, whisper-ctranslate2 or whisper found on this computer.'}
+        </span>
+        {prefs.engine === 'cli' && !st.cli && (
           <div className="flex items-center gap-2">
             <code className="selectable min-w-0 flex-1 truncate rounded-md bg-bg px-2 py-1.5 font-mono text-[11px]">{INSTALL_WHISPER[os]}</code>
             <CopyButton text={INSTALL_WHISPER[os]} />
           </div>
-        </div>
+        )}
+        {!st.builtin && <span className="text-[11.5px] text-warn">{st.builtinError}. The external engine is used instead.</span>}
+      </div>
+
+      {prefs.engine === 'builtin' && (
+        <Switch
+          checked={prefs.gpu && !!st.gpuBackend}
+          disabled={!st.gpuBackend}
+          onChange={(gpu) => setEnginePrefs({ gpu })}
+          label="Use the GPU when available"
+          hint={
+            st.gpuBackend
+              ? `${st.gpuDevice ?? `${st.gpuBackend} GPU`}. Falls back to the CPU automatically if the GPU can't start.`
+              : 'This build runs Whisper on the CPU (all cores).'
+          }
+        />
       )}
-      {st.engine === 'whisper.cpp' && (
+
+      <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
-          {dl ? (
+          <span className="label">Fast preset</span>
+          <div className="flex h-8 items-center gap-2 rounded-lg border border-line px-2.5 text-[12.5px]">
+            <Zap className="size-3.5 text-accent" /> {st.models.find((m) => m.id === st.selection.fast)?.label ?? 'Base'}
+          </div>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="label">Accurate preset</span>
+          <Segmented<string>
+            full
+            value={st.selection.accurate}
+            onChange={(m) => run(selectModel('accurate', m))}
+            options={st.models.filter((m) => m.id !== st.selection.fast).map((m) => ({ value: m.id, label: m.label }))}
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <span className="label">Models</span>
+        {st.models.map((m) => (
+          <ModelRow key={m.id} m={m} inUse={m.id === st.selection.fast || m.id === st.selection.accurate} dl={downloads[m.id]} onDownload={() => run(downloadModel(m.id), `${m.label} model ready`)} onCancel={() => cancelModelDownload(m.id)} onDelete={() => run(deleteModel(m.id), `${m.label} model deleted`)} />
+        ))}
+        <span className="flex items-center gap-1.5 text-[11.5px] text-subtle">
+          {st.vadInstalled ? <Check className="size-3.5 text-ok" /> : <Cpu className="size-3.5" />}
+          Silence filter (Silero VAD, under 1 MB) {st.vadInstalled ? 'installed' : 'downloads with the first model'}
+        </span>
+        <button type="button" className="flex min-w-0 items-center gap-1 self-start truncate font-mono text-[10.5px] text-subtle hover:text-fg" title={st.modelsDir} onClick={() => void revealPath(st.modelsDir).catch(() => {})}>
+          <FolderOpen className="size-3 shrink-0" /> {st.modelsDir}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function ModelRow({ m, inUse, dl, onDownload, onCancel, onDelete }: { m: ModelInfo; inUse: boolean; dl?: { downloaded: number; total: number | null; percent: number | null }; onDownload: () => void; onCancel: () => void; onDelete: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <div data-testid={`model-${m.id}`} className="flex flex-col gap-2 rounded-lg border border-line p-2.5">
+      <div className="flex items-center gap-2.5">
+        <HardDrive className="size-4 shrink-0 text-muted" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 text-[12.5px] font-medium">
+            {m.label}
+            <span className="font-normal text-subtle">{formatBytes(m.sizeBytes, 0)}</span>
+            {m.installed && <Badge tone="ok">Installed</Badge>}
+            {inUse && <Badge tone="accent">In use</Badge>}
+          </div>
+          <div className="truncate text-[11.5px] text-subtle">{m.note}</div>
+        </div>
+        {dl ? (
+          <IconButton label="Cancel download" onClick={onCancel}>
+            <X className="size-3.5" />
+          </IconButton>
+        ) : m.installed ? (
+          confirm ? (
             <>
-              <span className="text-[11.5px] text-muted">
-                Downloading {dl.model}… {formatBytes(dl.done)}
-                {dl.total ? ` / ${formatBytes(dl.total)}` : ''}
-              </span>
-              <Progress value={dl.total ? (dl.done / dl.total) * 100 : 0} indeterminate={!dl.total} />
+              <Button size="sm" variant="danger" onClick={onDelete}>
+                Delete
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>
+                Keep
+              </Button>
             </>
           ) : (
-            st.needsModel && (
-              <div className="flex flex-wrap gap-1.5">
-                {st.availableModels
-                  .filter(([m]) => m === 'base.en' || m === 'base' || m === 'small')
-                  .map(([m, mb]) => (
-                    <Button key={m} size="sm" icon={<Download className="size-3.5" />} onClick={() => download(m)}>
-                      {m} · {mb} MB
-                    </Button>
-                  ))}
-              </div>
-            )
-          )}
-          {st.needsModel && !dl && <span className="text-[11px] text-subtle">One-click model setup: base.en is the best speed/accuracy trade-off for English; base handles Hindi and other languages.</span>}
+            <IconButton label="Delete model" onClick={() => setConfirm(true)}>
+              <Trash2 className="size-3.5" />
+            </IconButton>
+          )
+        ) : (
+          <Button size="sm" icon={<Download className="size-3.5" />} onClick={onDownload}>
+            Download
+          </Button>
+        )}
+      </div>
+      {dl && (
+        <div className="flex flex-col gap-1">
+          <Progress value={dl.percent ?? 0} indeterminate={dl.percent == null} />
+          <span className="font-mono text-[11px] text-subtle">
+            {dl.percent != null ? `${dl.percent.toFixed(0)}% · ` : ''}
+            {formatBytes(dl.downloaded)}
+            {dl.total ? ` / ${formatBytes(dl.total)}` : ''}
+          </span>
         </div>
-      )}
-      {!st.ffmpeg && st.engine === 'whisper.cpp' && (
-        <span className="flex items-center gap-1.5 text-[11.5px] text-warn">
-          <AlertTriangle className="size-3.5" /> ffmpeg is needed to prepare audio for whisper.cpp
-        </span>
-      )}
-      {onTranscribe && (
-        <Button variant="primary" icon={<Wand2 className="size-4" />} loading={busy} disabled={!ready || busy} onClick={onTranscribe}>
-          {busy ? 'Transcribing on this device…' : 'Generate transcript'}
-        </Button>
-      )}
-      {st.modelsDir && st.engine === 'whisper.cpp' && (
-        <span className="flex items-center gap-1 truncate font-mono text-[10.5px] text-subtle" title={st.modelsDir}>
-          <FolderOpen className="size-3 shrink-0" /> {st.modelsDir}
-        </span>
       )}
     </div>
   );

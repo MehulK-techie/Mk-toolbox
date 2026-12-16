@@ -103,7 +103,8 @@ pub fn get_platform_capabilities(app: AppHandle) -> PlatformCapabilities {
     let (yt, ff, wh) = (
         resolve_binary("yt-dlp").is_some(),
         resolve_binary("ffmpeg").is_some(),
-        super::reel::whisper_binary().is_some(),
+        // Built-in whisper.cpp engine, or an external CLI on CPUs it can't run on.
+        super::transcribe::cpu_unsupported().is_none() || super::transcribe::whisper_cli().is_some(),
     );
     #[cfg(mobile)]
     let (yt, ff, wh) = (false, false, false);

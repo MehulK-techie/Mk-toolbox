@@ -23,3 +23,9 @@ pub async fn start_download(req: serde_json::Value) -> Result<(), String> {
 pub fn cancel_job(jobs: State<'_, Jobs>, id: String) -> bool {
     jobs.cancel(&id)
 }
+
+#[tauri::command]
+pub async fn fetch_thumbnail(url: String) -> Result<String, String> {
+    let _ = url;
+    Err(MSG.into())
+}

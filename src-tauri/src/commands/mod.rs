@@ -13,5 +13,10 @@ pub mod media;
 pub mod ocr;
 #[cfg_attr(mobile, path = "mobile/reel.rs")]
 pub mod reel;
+// Built-in whisper.cpp engine + GGML model manager (desktop only).
+#[cfg_attr(mobile, path = "mobile/transcribe.rs")]
+pub mod transcribe;
+#[cfg_attr(mobile, path = "mobile/whisper_models.rs")]
+pub mod whisper_models;
 #[cfg(desktop)]
 pub mod proc;

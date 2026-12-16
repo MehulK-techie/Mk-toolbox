@@ -795,6 +795,44 @@ pub async fn start_download(app: AppHandle, jobs: State<'_, Jobs>, req: Download
 }
 
 /// Cancel a running download or ffmpeg job.
+/// Thumbnail bytes as a `data:` URL, for preview images whose CDN refuses
+/// hotlinking from the webview (Instagram, Facebook, TikTok …). Only http(s)
+/// images up to 4 MB are fetched.
+#[tauri::command]
+pub async fn fetch_thumbnail(url: String) -> Result<String, String> {
+    use base64::Engine as _;
+    if !(url.starts_with("https://") || url.starts_with("http://")) || url.len() > 4096 {
+        return Err("Not a thumbnail URL".into());
+    }
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(20))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client.get(&url).header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8").send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let mime = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    if !mime.starts_with("image/") {
+        return Err("Not an image".into());
+    }
+    if resp.content_length().is_some_and(|n| n > 4 * 1024 * 1024) {
+        return Err("Thumbnail too large".into());
+    }
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.len() > 4 * 1024 * 1024 {
+        return Err("Thumbnail too large".into());
+    }
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
+}
+
 #[tauri::command]
 pub fn cancel_job(jobs: State<'_, Jobs>, id: String) -> bool {
     jobs.cancel(&id)

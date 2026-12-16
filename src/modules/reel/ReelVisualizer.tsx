@@ -34,6 +34,7 @@ import { useInbox } from '../../lib/inbox';
 import { useIntent } from '../../lib/nav';
 import { extractUrls, siteOf } from '../../lib/sites';
 import { WhisperSetup } from '../../components/WhisperSetup';
+import { getPrefs, transcribe } from '../../lib/transcripts';
 import { baseName, copyText, fileToTempPath, invoke, isTauri, onEvent, safeFileName, saveBytes, stripExt } from '../../lib/tauri';
 
 type Status = 'queued' | 'fetching' | 'ready' | 'error';
@@ -712,18 +713,31 @@ function NoTranscript({ reel, patch }: { reel: Reel; patch: (id: string, p: Part
     }
   };
 
+  // Live progress for this reel's run (same events the Transcript Maker uses).
+  const [stage, setStage] = useState<string | null>(null);
+  useEffect(() => {
+    if (busy !== 'whisper') return;
+    const un = onEvent<{ id: string; stage: string; percent: number | null }>('transcribe-progress', (e) => {
+      if (e.id !== `${reel.id}-stt`) return;
+      const pct = e.percent != null ? ` ${Math.round(e.percent)}%` : '…';
+      setStage(e.stage === 'audio' ? 'Preparing audio…' : e.stage === 'model' ? `Downloading model${pct}` : e.stage === 'loading' ? 'Loading model…' : `Transcribing${pct}`);
+    });
+    return () => void un.then((f) => f());
+  }, [busy, reel.id]);
+
   const whisper = async () => {
     setBusy('whisper');
+    setStage(null);
     patch(reel.id, { transcribing: true });
     try {
-      const res = await invoke<{ engine: string; srt: string }>('transcribe_media', { req: { id: `${reel.id}-stt`, path: await ensurePath(), model: null, language: null } });
-      const cues = parseCaptions(res.srt);
-      if (!cues.length) throw new Error('No speech was recognised');
-      patch(reel.id, { cues, source: 'whisper', transcribing: false });
-      toast.ok(`Transcribed offline with ${res.engine}`);
+      const { quality, language } = getPrefs();
+      const res = await transcribe(`${reel.id}-stt`, await ensurePath(), quality, language);
+      if (!res.cues.length) throw new Error('No speech was recognised');
+      patch(reel.id, { cues: res.cues, source: 'whisper', transcribing: false });
+      toast.ok(`Transcribed offline with ${res.engine}${res.device ? ` on ${res.device}` : ''}`);
     } catch (e) {
       patch(reel.id, { transcribing: false });
-      toast.error(`Transcription failed: ${errMsg(e)}`);
+      if (errMsg(e) !== 'Cancelled') toast.error(`Transcription failed: ${errMsg(e)}`);
     } finally {
       setBusy(null);
     }
@@ -734,7 +748,7 @@ function NoTranscript({ reel, patch }: { reel: Reel; patch: (id: string, p: Part
       <p className="text-[12.5px] text-muted">{reel.url ? 'This video has no captions on the site.' : 'Local videos need a transcript source.'} Pick one:</p>
       {desktopProcesses ? (
         <>
-          <WhisperSetup busy={busy === 'whisper'} onTranscribe={() => void whisper()} />
+          <WhisperSetup busy={busy === 'whisper'} busyLabel={stage ?? undefined} quality={getPrefs().quality} onTranscribe={() => void whisper()} />
           <Button icon={<Captions className="size-4" />} loading={busy === 'embedded'} disabled={!!busy} onClick={() => void embedded()}>
             Find captions inside the file
           </Button>

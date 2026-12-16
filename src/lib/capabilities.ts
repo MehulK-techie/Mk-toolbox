@@ -12,7 +12,7 @@ export interface PlatformCapabilities {
   arch: string;
   supportsYtDlp: boolean;
   supportsFfmpeg: boolean;
-  /** A local Whisper CLI (whisper.cpp, faster-whisper or openai-whisper) was found. */
+  /** Offline transcription works (built-in whisper.cpp engine, or an external Whisper CLI). */
   supportsWhisper: boolean;
   /** Signed in-app updates through the Tauri updater plugin (desktop builds). */
   supportsUpdater: boolean;

@@ -1,6 +1,6 @@
 [package]
 name = "mk-toolbox"
-version = "2.0.0"
+version = "2.1.0"
 description = "MK Toolbox: offline-first desktop utility suite"
 authors = ["MK"]
 edition = "2021"
@@ -26,6 +26,7 @@ serde_json = "1"
 tokio = { version = "1", features = ["process", "io-util", "fs", "macros", "rt-multi-thread", "sync", "time"] }
 tokio-util = "0.7"
 which = "7"
+base64 = "0.22"
 dirs = "6"
 # API Lab HTTP client: rustls + ring + bundled Mozilla roots behaves the same on
 # Windows, Linux and Android (no OpenSSL, no cmake, no JNI verifier setup).
@@ -36,6 +37,25 @@ reqwest = { version = "0.12.28", default-features = false, features = ["rustls-t
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# Built-in speech-to-text: whisper.cpp compiled into the app (desktop only, so
+# Android never builds it). CPU everywhere; GPU backends are per-target below
+# or opt-in features. Heavy state (the model) loads only on first transcription.
+whisper-rs = "0.16"
+hound = "3.5"
+
+# Metal is always present on macOS, so the GPU path is on by default there;
+# whisper.cpp falls back to the CPU when Metal can't initialise.
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16", features = ["metal"] }
+
+[features]
+default = []
+# Vulkan GPU acceleration for Windows/Linux. Needs the Vulkan SDK (headers +
+# glslc) at build time and the Vulkan loader (libvulkan1 / vulkan-1.dll) at run
+# time; with no usable GPU, whisper.cpp runs on the CPU.
+gpu-vulkan = ["whisper-rs/vulkan"]
+# NVIDIA CUDA (needs the CUDA toolkit at build time). For local builds only.
+gpu-cuda = ["whisper-rs/cuda"]
 
 # Keep debug builds small: full debug info only for this crate.
 [profile.dev]

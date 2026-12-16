@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpCircle, Check, Clapperboard, Code2, Info, CheckCircle2, ClipboardList, Copy, ExternalLink, FileUp, Keyboard, Monitor, Moon, Palette, RefreshCw, Send, Sun, Terminal } from 'lucide-react';
+import { ArrowUpCircle, AudioLines, Check, Clapperboard, Code2, Info, CheckCircle2, ClipboardList, Copy, ExternalLink, FileUp, Keyboard, Monitor, Moon, Palette, RefreshCw, Send, Sun, Terminal } from 'lucide-react';
 import { Badge, Button, cx, IconButton, Progress, Segmented, Spinner, Switch, ToolHeader, useToast } from '../../components/ui';
 import { clipboardStore, useClipboardState } from '../../lib/clipboard';
 import { useIntent } from '../../lib/nav';
@@ -13,6 +13,7 @@ import { isAndroid, kbdLabel, shortcut } from '../../lib/platform';
 import { setDevTools, useDevTools } from '../../lib/devmode';
 import { COOKIE_BROWSERS, cookieLabel, setCookiePrefs, useCookiePrefs, type CookieSource } from '../../lib/mediaPrefs';
 import { pickFiles } from '../../lib/tauri';
+import { TranscriptionSettings } from '../../components/WhisperSetup';
 
 function Section({ id, icon, title, children, desc }: { id: string; icon: ReactNode; title: string; desc?: string; children: ReactNode }) {
   return (
@@ -41,12 +42,13 @@ export default function Settings() {
 
   return (
     <>
-      <ToolHeader title="Settings" description="Theme, Developer Tools, updates and clipboard privacy." />
+      <ToolHeader title="Settings" description="Theme, Developer Tools, transcription, updates and clipboard privacy." />
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-5 md:px-6">
           <Appearance />
           <DeveloperMode />
           {!isAndroid && <DownloaderPrefs />}
+          {!isAndroid && isTauri && <Transcription />}
           <Updates />
           <ClipboardPrefs />
           {dev && !isAndroid && <SystemTools />}
@@ -124,6 +126,14 @@ function DownloaderPrefs() {
             ? `Stay signed in to Instagram in ${cookieLabel(prefs.source)}. Close ${cookieLabel(prefs.source)} first if a download says the cookie database is locked.`
             : 'Public videos download without this.'}
       </p>
+    </Section>
+  );
+}
+
+function Transcription() {
+  return (
+    <Section id="transcription" icon={<AudioLines className="size-4" />} title="Transcription" desc="Offline speech-to-text for the Transcript Maker and Reel Visualizer. Models download once, then everything stays on this computer.">
+      <TranscriptionSettings />
     </Section>
   );
 }
