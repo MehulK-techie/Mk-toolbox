@@ -363,7 +363,8 @@ async fn builtin(app: &AppHandle, req: &TranscribeRequest, token: &CancellationT
     let out = tokio::task::spawn_blocking(move || -> Result<(Vec<Segment>, Option<String>, String), String> {
         let attempt = |gpu_ok: bool, vad: Option<String>| -> Result<(Vec<Segment>, Option<String>, String), String> {
             let (ctx, gpu) = load_context(&model_b, gpu_ok)?;
-            let device = if gpu { gpu_label().unwrap_or_else(|| "GPU".into()) } else { "CPU".to_string() };
+            // No usable GPU device (e.g. Vulkan build on a machine without one) means ggml ran on the CPU.
+            let device = if gpu { gpu_label().unwrap_or_else(|| "CPU".into()) } else { "CPU".to_string() };
             emit_progress(&app_b, ProgressEvent { id: id.clone(), stage: "transcribing", percent: Some(0.0), device: Some(device.clone()), ..Default::default() });
             let opts = RunOpts { language, vad };
             let (app_p, id_p, dev_p) = (app_b.clone(), id.clone(), device.clone());
