@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PDFDict, PDFDocument, PDFName, PDFString, PDFHexString, rgb, StandardFonts } from '@cantoo/pdf-lib';
 import { Braces, CheckSquare, Eraser, FileDown, FileImage, FileText, ImagePlus, Images, RotateCcw, RotateCw, ScanText, Square, Trash2, Type } from 'lucide-react';
 import { Badge, Button, CopyButton, cx, Dropzone, Field, Progress, Segmented, Slider, Switch, useToast } from '../../components/ui';
@@ -12,6 +12,8 @@ import { useSystem } from '../../lib/system';
 import { MOD } from '../../lib/platform';
 import { pickFolder, revealPath, safeFileName, saveBytes, stripExt, writeFilesToFolder } from '../../lib/tauri';
 import { FileCard, PageThumb, PdfLoader, ToolLayout, usePdfFile } from './common';
+import { PageGrid } from '../../components/PageGrid';
+import { useIsMobile } from '../../lib/useMobile';
 import { useInbox } from '../../lib/inbox';
 
 type Mode = 'img2pdf' | 'pdf2img' | 'text' | 'meta';
@@ -28,7 +30,7 @@ export default function ConvertTool() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-3 border-b border-line px-6 py-2.5">
+      <div className="flex items-center gap-3 border-b border-line px-4 py-2.5 md:px-6">
         <Segmented
           size="sm"
           scroll
@@ -95,13 +97,13 @@ async function rotatedCanvas(im: Img): Promise<HTMLCanvasElement> {
 
 function ImagesToPdf() {
   const toast = useToast();
+  const mobile = useIsMobile();
   const [imgs, setImgs] = useState<Img[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [size, setSize] = useState<keyof typeof PAGE_SIZES>('a4');
   const [margin, setMargin] = useState<keyof typeof MARGINS>('small');
   const [numbers, setNumbers] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
-  const [drag, setDrag] = useState<{ id: string; at: number | null } | null>(null);
   const last = useRef<number | null>(null);
   // The Home hub navigates here with mode=img2pdf, then hands over the images.
   useInbox('pdf:images', (f) => void add(f));
@@ -247,81 +249,40 @@ function ImagesToPdf() {
                 </span>
               </div>
 
-              <div
-                className="grid gap-4"
-                style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))' }}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (drag?.at != null) moveTo(drag.id, drag.at);
-                  setDrag(null);
-                }}
-              >
-                {imgs.map((im, i) => {
-                  const isSel = selected.has(im.id);
+              <PageGrid
+                items={imgs}
+                getKey={(im) => im.id}
+                noun="image"
+                minCol={150}
+                selected={selected}
+                frameClass="checker p-2"
+                onTap={(i, id, e) => toggle(i, id, e)}
+                onMove={moveTo}
+                onRotate={(id) => rotate([id], 90)}
+                onDelete={(id) => remove([id])}
+                onOrder={(ids) => setImgs((arr) => ids.map((id) => arr.find((x) => x.id === id)!).filter(Boolean))}
+                renderThumb={(im) => {
                   const quarter = im.rot === 90 || im.rot === 270;
                   return (
-                    <div
-                      key={im.id}
-                      draggable
-                      onDragStart={(e) => {
-                        setDrag({ id: im.id, at: null });
-                        e.dataTransfer.effectAllowed = 'move';
-                        e.dataTransfer.setData('text/plain', im.id);
-                      }}
-                      onDragEnd={() => setDrag(null)}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        const r = e.currentTarget.getBoundingClientRect();
-                        const at = e.clientX < r.left + r.width / 2 ? i : i + 1;
-                        if (drag && drag.at !== at) setDrag({ ...drag, at });
-                      }}
-                      onClick={(e) => toggle(i, im.id, e)}
-                      className={cx('group animate-rise relative flex flex-col gap-1.5', drag?.id === im.id && 'opacity-40')}
-                      style={{ animationDelay: `${Math.min(i, 12) * 25}ms` }}
-                    >
-                      {drag && drag.at === i && <span className="absolute top-0 -left-2.5 h-full w-[3px] rounded-full bg-accent" />}
-                      {drag && drag.at === i + 1 && i === imgs.length - 1 && <span className="absolute top-0 -right-2.5 h-full w-[3px] rounded-full bg-accent" />}
-                      <div
-                        className={cx(
-                          'checker relative flex aspect-[3/4] items-center justify-center overflow-hidden rounded-lg border p-2 transition-[border-color,box-shadow] duration-150',
-                          isSel ? 'border-accent ring-2 ring-accent/30' : 'border-line group-hover:border-line-strong',
-                        )}
-                      >
-                        <img
-                          src={im.url}
-                          alt=""
-                          draggable={false}
-                          className="max-h-full max-w-full object-contain transition-transform duration-300 ease-[var(--ease-out-expo)]"
-                          style={{ transform: `rotate(${im.rot}deg) scale(${quarter ? quarterFit(im.w / im.h) : 1})` }}
-                        />
-                        <span className={cx('absolute top-1.5 left-1.5 flex size-4 items-center justify-center rounded border text-[10px] transition-opacity', isSel ? 'border-accent bg-accent text-accent-ink' : 'border-white/40 bg-black/50 opacity-0 group-hover:opacity-100')}>
-                          {isSel && '✓'}
-                        </span>
-                        <span className="absolute bottom-1.5 left-1.5 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10.5px] text-white">{i + 1}</span>
-                        <div className="absolute right-1.5 bottom-1.5 flex gap-0.5 rounded-md bg-black/75 p-0.5 opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                          <MiniBtn label="Rotate left (−90°)" onClick={() => rotate([im.id], -90)}>
-                            <RotateCcw className="size-3" />
-                          </MiniBtn>
-                          <MiniBtn label="Rotate right (+90°)" onClick={() => rotate([im.id], 90)}>
-                            <RotateCw className="size-3" />
-                          </MiniBtn>
-                          <MiniBtn label="Remove" onClick={() => remove([im.id])}>
-                            <Trash2 className="size-3" />
-                          </MiniBtn>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 px-0.5 text-[11px]">
-                        <span className="truncate text-subtle" title={im.name}>
-                          {im.name}
-                        </span>
-                        {im.rot !== 0 && <span className="ml-auto shrink-0 font-mono text-accent">{im.rot}°</span>}
-                      </div>
-                    </div>
+                    <img
+                      src={im.url}
+                      alt=""
+                      draggable={false}
+                      className="pointer-events-none max-h-full max-w-full object-contain transition-transform duration-300 ease-[var(--ease-out-expo)]"
+                      style={{ transform: `rotate(${im.rot}deg) scale(${quarter ? quarterFit(im.w / im.h) : 1})` }}
+                    />
                   );
-                })}
-              </div>
-              <Dropzone compact accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.png,.jpg,.jpeg,.webp,.avif" onFiles={(f) => void add(f)} title="Add more images" subtitle={`Click to select, Shift-click for a range · drag to reorder · ${MOD}+click works too`} />
+                }}
+                caption={(im) => (
+                  <>
+                    <span className="truncate text-subtle" title={im.name}>
+                      {im.name}
+                    </span>
+                    {im.rot !== 0 && <span className="ml-auto shrink-0 font-mono text-accent">{im.rot}°</span>}
+                  </>
+                )}
+              />
+              <Dropzone compact accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.png,.jpg,.jpeg,.webp,.avif" onFiles={(f) => void add(f)} title="Add more images" subtitle={mobile ? 'Tap to choose more photos' : `Click a card to select it, Shift-click for a range, ${MOD}-click to add`} />
             </>
           )}
         </div>
@@ -357,10 +318,6 @@ function ImagesToPdf() {
             </Field>
           )}
           <Switch checked={numbers} onChange={setNumbers} label="Page numbers" hint="“1 / N” centred in the footer" />
-          {busy != null && <Progress value={busy * 100} />}
-          <Button variant="primary" size="lg" icon={<FileText className="size-4" />} disabled={!imgs.length} loading={busy != null} onClick={() => void build()}>
-            Create PDF ({imgs.length} page{imgs.length === 1 ? '' : 's'})
-          </Button>
           {imgs.length > 0 && (
             <Button variant="ghost" onClick={clear}>
               Clear all
@@ -368,24 +325,13 @@ function ImagesToPdf() {
           )}
         </>
       }
+      status={busy != null ? <Progress value={busy * 100} /> : undefined}
+      action={
+        <Button variant="primary" size="lg" data-testid="create-pdf" icon={<FileText className="size-4" />} disabled={!imgs.length} loading={busy != null} onClick={() => void build()}>
+          Create PDF ({imgs.length} page{imgs.length === 1 ? '' : 's'})
+        </Button>
+      }
     />
-  );
-}
-
-function MiniBtn({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      onClick={(e) => {
-        e.stopPropagation();
-        onClick();
-      }}
-      className="rounded p-1 text-white/80 transition-[background-color,color,transform] hover:bg-white/15 hover:text-white active:scale-90"
-    >
-      {children}
-    </button>
   );
 }
 
@@ -656,7 +602,7 @@ function ExtractText({ state }: { state: ReturnType<typeof usePdfFile> }) {
             </Button>
           </div>
           <Button disabled={!text} icon={<Braces className="size-3.5" />} onClick={() => nav.go('dev', 'diff', { left: text })}>
-            Compare in Dev Knife
+            Compare in Developer Utilities
           </Button>
         </>
       }

@@ -7,30 +7,35 @@ import {
   CheckCircle2,
   ChevronDown,
   Clapperboard,
-  Cookie,
-  ExternalLink,
   ClipboardPaste,
   Download,
+  ExternalLink,
+  FileUp,
   Film,
-  Image as ImageIcon,
   FolderOpen,
   Gauge,
   ListVideo,
+  LogIn,
   Music,
   RotateCw,
   Search,
+  Send,
   Smartphone,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
-import { Badge, Button, CopyButton, cx, IconButton, Progress, Select, Switch, useToast } from '../../components/ui';
+import { Badge, Button, CopyButton, cx, IconButton, Progress, Switch, useToast } from '../../components/ui';
 import { useIntent, useNav } from '../../lib/nav';
 import { siteOf } from '../../lib/sites';
 import { INSTALL, installOs, useSystem } from '../../lib/system';
-import { api, getOutputDir, invoke, isTauri, onEvent, pickFolder, revealPath } from '../../lib/tauri';
+import { api, getOutputDir, invoke, isTauri, onEvent, pickFiles, pickFolder, revealPath } from '../../lib/tauri';
 import { errMsg, formatBytes, formatDuration, formatSpeed, toTimestamp, uid } from '../../lib/format';
-import { TrimBar } from './Trimmer';
+import { addRecent } from '../../lib/recent';
+import { COOKIE_BROWSERS, cookieArgs, cookieLabel, setCookiePrefs, useCookiePrefs, type CookieSource } from '../../lib/mediaPrefs';
+import { isAndroid } from '../../lib/platform';
+import { ClipTrimmer, clock } from './ClipTrimmer';
+import { getAutoTranscribe, onDownloadDone, setAutoTranscribe, transcribeWhenDone } from '../../lib/transcripts';
 
 interface FormatInfo {
   id: string;
@@ -49,9 +54,11 @@ interface MediaInfo {
   id: string;
   title: string;
   channel: string | null;
+  handle?: string | null;
   duration: number | null;
   thumbnail: string | null;
   webpageUrl: string;
+  extractor?: string | null;
   isPlaylist: boolean;
   entryCount: number | null;
   viewCount: number | null;
@@ -73,7 +80,7 @@ interface ProgressEvent {
   message: string | null;
 }
 
-type Preset = 'best' | '1080' | 'datasaver' | 'mp3' | 'm4a' | 'wav' | 'opus' | 'gif' | 'subs' | 'format';
+type Preset = 'best' | '4k' | '1080' | 'datasaver' | 'mp3' | 'm4a' | 'wav' | 'opus' | 'gif' | 'subs' | 'format';
 
 interface QueueItem extends Partial<ProgressEvent> {
   id: string;
@@ -88,22 +95,40 @@ interface QueueItem extends Partial<ProgressEvent> {
   status: ProgressEvent['status'];
 }
 
-const PRESETS: { id: Exclude<Preset, 'format'>; title: string; sub: string; icon: typeof Film; flags: string }[] = [
-  { id: 'best', title: 'Best MP4', sub: 'Up to 4K', icon: Sparkles, flags: '-f "bv*+ba/b" --merge-output-format mp4' },
-  { id: '1080', title: '1080p', sub: 'Full HD · MP4', icon: Film, flags: '-f "bv*[height<=1080]+ba/b[height<=1080]"' },
-  { id: 'datasaver', title: '720p', sub: 'Data saver · MP4', icon: Gauge, flags: '-f "bv*[height<=720]+ba/b[height<=720]"' },
-  { id: 'mp3', title: 'MP3 320k', sub: 'Audio only', icon: Music, flags: '-x --audio-format mp3 --audio-quality 320K' },
-  { id: 'm4a', title: 'M4A', sub: 'Audio · AAC', icon: Music, flags: '-x --audio-format m4a' },
-  { id: 'wav', title: 'WAV', sub: 'Audio · lossless', icon: Music, flags: '-x --audio-format wav' },
-  { id: 'gif', title: 'GIF', sub: 'Short clip, 480p', icon: ImageIcon, flags: '--recode-video gif' },
-  { id: 'subs', title: 'Subtitles', sub: '.srt + transcript .txt', icon: Captions, flags: '--skip-download --write-subs --write-auto-subs --convert-subs srt' },
+/** The five everyday choices, shown as pills on the preview card. */
+const MAIN: { id: Preset; title: string; icon: typeof Film }[] = [
+  { id: '1080', title: 'Best Video (1080p MP4)', icon: Sparkles },
+  { id: 'datasaver', title: 'Data Saver (720p)', icon: Gauge },
+  { id: '4k', title: '4K Ultra', icon: Film },
+  { id: 'mp3', title: 'Audio Only (MP3 320k)', icon: Music },
+  { id: 'subs', title: 'Subtitles (.srt)', icon: Captions },
+];
+const MORE: { id: Preset; title: string }[] = [
+  { id: 'best', title: 'Best available (MP4)' },
+  { id: 'm4a', title: 'Audio (M4A)' },
+  { id: 'wav', title: 'Audio (WAV, lossless)' },
+  { id: 'opus', title: 'Voice Note Audio' },
+  { id: 'gif', title: 'GIF' },
 ];
 
-const PRESET_LABEL: Record<Preset, string> = { best: 'Best MP4', '1080': '1080p MP4', datasaver: '720p MP4', mp3: 'MP3 320k', m4a: 'M4A', wav: 'WAV', opus: 'Opus', gif: 'GIF', subs: 'Subtitles', format: 'Custom' };
-const INTENT_PRESET: Record<string, Preset> = { best: 'best', '1080': '1080', '720': 'datasaver', datasaver: 'datasaver', mp3: 'mp3', m4a: 'm4a', wav: 'wav', opus: 'opus', gif: 'gif', subs: 'subs' };
-const COOKIE_BROWSERS = ['chrome', 'edge', 'firefox', 'brave'] as const;
+const PRESET_LABEL: Record<Preset, string> = {
+  best: 'Best MP4',
+  '4k': '4K MP4',
+  '1080': '1080p MP4',
+  datasaver: '720p MP4',
+  mp3: 'MP3 320k',
+  m4a: 'M4A',
+  wav: 'WAV',
+  opus: 'Voice Note Audio',
+  gif: 'GIF',
+  subs: 'Subtitles',
+  format: 'Custom',
+};
+const INTENT_PRESET: Record<string, Preset> = { best: 'best', '4k': '4k', '1080': '1080', '720': 'datasaver', datasaver: 'datasaver', mp3: 'mp3', m4a: 'm4a', wav: 'wav', opus: 'opus', gif: 'gif', subs: 'subs' };
 const VIDEO_FILE = /\.(mp4|webm|mkv|mov|m4v)$/i;
 const QUEUE_KEY = 'mk.media.queue';
+const LOGIN_PREFIX = 'LOGIN_REQUIRED: ';
+const HEIGHT: Partial<Record<Preset, number>> = { best: 1e9, '4k': 2160, '1080': 1080, datasaver: 720 };
 
 /** Finished downloads survive restarts; ones that were running come back as interrupted. */
 function loadQueue(): QueueItem[] {
@@ -116,24 +141,54 @@ function loadQueue(): QueueItem[] {
 }
 
 const looksLikePlaylist = (url: string) => /[?&]list=/.test(url) || /\/playlist\b/.test(url);
+const isLoginWall = (msg: string | null | undefined) => !!msg && msg.startsWith(LOGIN_PREFIX);
+const cleanError = (msg: string | null | undefined) => (msg ?? '').replace(LOGIN_PREFIX, '');
+
+/** Rough output size for a preset, from the formats yt-dlp reported. */
+export function estimateSize(info: MediaInfo, preset: Preset): number | null {
+  const dur = info.duration ?? null;
+  if (preset === 'subs' || preset === 'gif' || preset === 'format') return null;
+  if (preset === 'mp3') return dur ? (dur * 320_000) / 8 : null;
+  if (preset === 'opus') return dur ? (dur * 64_000) / 8 : null;
+  if (preset === 'wav') return dur ? dur * 176_400 : null;
+  const sizeOf = (f: FormatInfo) => f.filesize ?? (f.tbr && dur ? (f.tbr * 1000 * dur) / 8 : null);
+  const audio = info.formats.filter((f) => f.kind === 'audio').sort((a, b) => (b.abr ?? 0) - (a.abr ?? 0));
+  const m4a = audio.find((f) => f.ext === 'm4a') ?? audio[0];
+  if (preset === 'm4a') return m4a ? sizeOf(m4a) : null;
+  const cap = HEIGHT[preset] ?? 1080;
+  const byQuality = (a: FormatInfo, b: FormatInfo) => (b.height ?? 0) - (a.height ?? 0) || (b.tbr ?? 0) - (a.tbr ?? 0);
+  const all = info.formats.filter((f) => f.kind !== 'audio');
+  // Like yt-dlp's final "/b" fallback: tall (portrait) Reels have no stream under the cap.
+  const capped = all.filter((f) => (f.height ?? 0) <= cap).sort(byQuality);
+  const vids = capped.length ? capped : all.sort((a, b) => (a.height ?? 0) - (b.height ?? 0));
+  const v = (preset !== '4k' && vids.find((f) => f.vcodec?.startsWith('avc'))) || vids[0];
+  if (!v) return null;
+  const vs = sizeOf(v);
+  if (vs == null) return null;
+  return v.kind === 'video' && m4a ? vs + (sizeOf(m4a) ?? 0) : vs;
+}
+
+const maxHeight = (info: MediaInfo) => Math.max(0, ...info.formats.map((f) => f.height ?? 0));
 
 export default function MediaDownloader() {
   const toast = useToast();
   const { has, report } = useSystem();
   const intent = useIntent('media');
+  const cookiePrefs = useCookiePrefs();
   const [url, setUrl] = useState('');
   const [info, setInfo] = useState<MediaInfo | null>(null);
   const [inspecting, setInspecting] = useState(false);
   const [inspectErr, setInspectErr] = useState<string | null>(null);
-  const [preset, setPreset] = useState<Preset>('best');
+  const [preset, setPreset] = useState<Preset>('1080');
   const [formatId, setFormatId] = useState<string | null>(null);
   const [playlist, setPlaylist] = useState(false);
+  const [wantClip, setWantClip] = useState(false);
   const [clip, setClip] = useState<{ on: boolean; start: number; end: number }>({ on: false, start: 0, end: 0 });
   const [outputDir, setOutputDir] = useState(() => localStorage.getItem('mk.media.dir') || '');
   const [queue, setQueue] = useState<QueueItem[]>(loadQueue);
-  const [cookies, setCookies] = useState(() => localStorage.getItem('mk.media.cookies') || '');
   const nav = useNav();
-  const [showFormats, setShowFormats] = useState(false);
+  const [showMore, setShowMore] = useState(false);
+  const [autoTr, setAutoTr] = useState(getAutoTranscribe);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -142,7 +197,6 @@ export default function MediaDownloader() {
   useEffect(() => {
     if (outputDir) localStorage.setItem('mk.media.dir', outputDir);
   }, [outputDir]);
-  useEffect(() => localStorage.setItem('mk.media.cookies', cookies), [cookies]);
   useEffect(() => {
     // Throttled by React batching; progress ticks only touch running items.
     const t = window.setTimeout(() => localStorage.setItem(QUEUE_KEY, JSON.stringify(queue.slice(0, 50))), 400);
@@ -154,6 +208,7 @@ export default function MediaDownloader() {
     const p = INTENT_PRESET[intent.data.preset ?? ''];
     if (p) setPreset(p);
     if (intent.data.playlist) setPlaylist(true);
+    if (intent.data.clip) setWantClip(true);
     if (intent.data.url) {
       setUrl(intent.data.url);
       void inspect(intent.data.url);
@@ -166,10 +221,14 @@ export default function MediaDownloader() {
     const un = onEvent<ProgressEvent>('download-progress', (e) => {
       if (e.id.startsWith('reel-')) return; // Reel Visualizer fetches
       setQueue((q) => q.map((it) => (it.id === e.id ? { ...it, ...e, title: e.title ?? it.title } : it)));
-      if (e.status === 'done') toast.ok(`Downloaded ${e.title ?? 'media'}`, e.filepath ? { label: 'Show', run: () => void revealPath(e.filepath!) } : undefined);
+      if (e.status === 'done') {
+        if (e.filepath) addRecent({ path: e.filepath, module: 'media', tool: 'download' });
+        const queued = onDownloadDone(e.id, e.files?.length ? e.files : e.filepath ? [e.filepath] : []);
+        toast.ok(`Saved ${e.title ?? 'your video'}${queued ? ' · transcribing next' : ''}`, queued ? { label: 'Open', run: () => nav.go('transcript') } : e.filepath ? { label: 'Show', run: () => void revealPath(e.filepath!) } : undefined);
+      }
     });
     return () => void un.then((f) => f());
-  }, [toast]);
+  }, [toast, nav]);
 
   const inspect = async (u = url) => {
     const target = u.trim();
@@ -178,11 +237,13 @@ export default function MediaDownloader() {
     setInspectErr(null);
     setInfo(null);
     setFormatId(null);
-    if (preset === 'format') setPreset('best');
+    if (preset === 'format') setPreset('1080');
     try {
-      const res = await invoke<MediaInfo>('inspect_url', { url: target });
+      const res = await invoke<MediaInfo>('inspect_url', { url: target, ...cookieArgs() });
       setInfo(res);
       setPlaylist(res.isPlaylist || (looksLikePlaylist(target) && playlist));
+      if (res.duration && res.duration > 1) setClip({ on: wantClip && !res.isPlaylist, start: 0, end: res.duration });
+      if (preset === '4k' && maxHeight(res) < 2160) setPreset('1080');
     } catch (e) {
       setInspectErr(errMsg(e));
     } finally {
@@ -193,7 +254,7 @@ export default function MediaDownloader() {
   const paste = async () => {
     try {
       const t = (isTauri ? await readText() : await navigator.clipboard.readText()).trim();
-      if (!t) return;
+      if (!t) return toast.info('Copy a video link first, then tap Paste Link');
       setUrl(t);
       if (/^https?:\/\//.test(t)) void inspect(t);
     } catch {
@@ -201,11 +262,21 @@ export default function MediaDownloader() {
     }
   };
 
+  const connectSession = async (source: CookieSource) => {
+    if (source === 'file') {
+      const [f] = await pickFiles({ title: 'Choose a cookies.txt file', filters: [{ name: 'cookies.txt', extensions: ['txt'] }] });
+      if (!f) return;
+      setCookiePrefs({ source: 'file', file: f });
+    } else setCookiePrefs({ source });
+    toast.info(`Using your ${cookieLabel(source)} session`);
+    void inspect();
+  };
+
   const start = async (item?: QueueItem) => {
     const target = item?.url ?? (info?.webpageUrl || url.trim());
     if (!target) return;
     const dir = item?.outputDir ?? outputDir;
-    if (!dir) return toast.error('Choose an output folder first');
+    if (!dir) return toast.error('Choose a download folder first');
     const q: QueueItem = item
       ? { ...item, id: uid('dl'), status: 'starting', percent: 0, message: null, files: [], filepath: null }
       : {
@@ -222,6 +293,7 @@ export default function MediaDownloader() {
           percent: 0,
         };
     setQueue((qs) => [q, ...qs.filter((x) => x.id !== item?.id)]);
+    if (autoTr && !['subs', 'gif'].includes(q.preset)) transcribeWhenDone(q.id);
     try {
       await invoke('start_download', {
         req: {
@@ -233,7 +305,7 @@ export default function MediaDownloader() {
           formatId: q.formatId ?? null,
           sectionStart: q.section?.[0] ?? null,
           sectionEnd: q.section?.[1] ?? null,
-          cookiesBrowser: cookies || null,
+          ...cookieArgs(),
         },
       });
     } catch (e) {
@@ -241,281 +313,262 @@ export default function MediaDownloader() {
     }
   };
 
-  const android = report?.os === 'android';
+  const android = isAndroid || report?.os === 'android';
   const ytMissing = report && !android && !has('yt-dlp');
   const ffMissing = report && !android && !has('ffmpeg');
-  const hasInput = !!url.trim() || !!info || inspecting;
   const os = installOs(report?.os);
   const active = queue.filter((q) => q.status === 'starting' || q.status === 'downloading' || q.status === 'processing').length;
-
+  const loginWall = isLoginWall(inspectErr) || (!!inspectErr && siteOf(url).id === 'instagram');
   const formats = useMemo(() => (info?.formats ?? []).filter((f) => f.kind !== 'audio' || f.abr), [info]);
+  const canClip = !!info && !info.isPlaylist && !playlist && info.duration != null && info.duration > 1 && preset !== 'subs';
+  const clipping = canClip && clip.on;
+  const clipFactor = clipping && info?.duration ? (clip.end - clip.start) / info.duration : 1;
+  const top = info ? maxHeight(info) : 0;
+
+  if (android) return <AndroidNotice />;
 
   return (
-    <>
-      <div className="flex-1 overflow-x-hidden overflow-y-auto">
-        <div className="mx-auto flex max-w-[980px] flex-col gap-5 px-4 py-4 md:px-6 md:py-6">
-          {(active > 0 || (isTauri && !android)) && (
-            <div className="-mb-2 flex items-center justify-end gap-2">
-              {active > 0 && <Badge tone="accent">{active} active</Badge>}
-              {isTauri && !android && (
-                <Button size="sm" variant="ghost" icon={<FolderOpen className="size-3.5" />} disabled={!outputDir} onClick={() => void revealPath(outputDir)}>
-                  Open in Folder
-                </Button>
-              )}
+    <div className="flex-1 overflow-x-hidden overflow-y-auto">
+      <div className="mx-auto flex max-w-[860px] flex-col gap-4 px-4 py-4 md:gap-5 md:px-6 md:py-6">
+        {(ytMissing || ffMissing) && (
+          <div className="flex flex-col gap-2 rounded-xl border border-warn/25 bg-warn/[0.06] p-4">
+            <div className="flex items-center gap-2 text-[13px] font-medium text-warn">
+              <AlertTriangle className="size-4" />
+              {ytMissing ? 'yt-dlp is not installed' : 'ffmpeg is not installed, so clips and MP4 conversion will fail'}
             </div>
-          )}
-          {android && (
-            <div className="flex items-start gap-3 rounded-xl border border-line bg-panel p-4">
-              <Smartphone className="mt-0.5 size-4 shrink-0 text-accent" />
-              <div className="text-[12.5px] text-muted">
-                <div className="mb-0.5 text-[13px] font-medium text-fg">Downloads run on the desktop app</div>
-                Android can't run yt-dlp and ffmpeg, so this tool works on the Windows and Linux builds of MK Toolbox. Every other tool works on this phone offline.
+            {[ytMissing && 'yt-dlp', ffMissing && 'ffmpeg'].filter(Boolean).map((b) => (
+              <div key={b as string} className="flex items-center gap-2">
+                <code className="selectable min-w-0 flex-1 truncate rounded-md bg-bg px-2.5 py-1.5 font-mono text-[11.5px] text-fg">{INSTALL[b as 'yt-dlp'][os]}</code>
+                <CopyButton text={INSTALL[b as 'yt-dlp'][os]} />
               </div>
-            </div>
-          )}
+            ))}
+          </div>
+        )}
 
-          {(ytMissing || ffMissing) && (
-            <div className="flex flex-col gap-2 rounded-xl border border-warn/25 bg-warn/[0.06] p-4">
-              <div className="flex items-center gap-2 text-[13px] font-medium text-warn">
-                <AlertTriangle className="size-4" />
-                {ytMissing ? 'yt-dlp is not installed' : 'ffmpeg is not installed — merging and MP3 conversion will fail'}
-              </div>
-              {[ytMissing && 'yt-dlp', ffMissing && 'ffmpeg'].filter(Boolean).map((b) => (
-                <div key={b as string} className="flex items-center gap-2">
-                  <code className="selectable min-w-0 flex-1 truncate rounded-md bg-bg px-2.5 py-1.5 font-mono text-[11.5px] text-fg">{INSTALL[b as 'yt-dlp'][os]}</code>
-                  <CopyButton text={INSTALL[b as 'yt-dlp'][os]} />
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* URL bar */}
-          <form
-            className="flex flex-wrap gap-2 sm:flex-nowrap"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void inspect();
-            }}
-          >
-            <div className="relative min-w-0 flex-1 basis-full sm:basis-auto">
-              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
-              <input
-                ref={inputRef}
-                className="input h-12 rounded-xl pl-9 text-[14px]"
-                placeholder="Paste any video link: YouTube, Instagram Reel, X, Reddit, Vimeo, .mp4, .m3u8…"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                onPaste={(e) => {
-                  const t = e.clipboardData.getData('text').trim();
-                  if (/^https?:\/\//.test(t)) setTimeout(() => void inspect(t), 0);
-                }}
-              />
-            </div>
-            <Button size="lg" variant="secondary" className="h-12 flex-1 sm:flex-none" icon={<ClipboardPaste className="size-4" />} onClick={() => void paste()} disabled={android}>
-              Paste
+        {/* Link bar */}
+        <form
+          className="flex flex-col gap-2 sm:flex-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void inspect();
+          }}
+        >
+          <div className="relative min-w-0 flex-1">
+            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+            <input
+              ref={inputRef}
+              data-testid="media-url"
+              className="input h-12 rounded-xl pl-9 text-[14px]"
+              placeholder="Instagram Reel, YouTube, X, Reddit, TikTok, Facebook link…"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              onPaste={(e) => {
+                const t = e.clipboardData.getData('text').trim();
+                if (/^https?:\/\//.test(t)) setTimeout(() => void inspect(t), 0);
+              }}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:flex">
+            <Button size="lg" variant="primary" className="h-12" icon={<ClipboardPaste className="size-4" />} onClick={() => void paste()} data-testid="paste-link">
+              Paste Link
             </Button>
-            <Button size="lg" type="submit" variant="primary" className="h-12 flex-1 sm:flex-none" loading={inspecting} disabled={!url.trim() || android}>
-              Inspect
+            <Button size="lg" type="submit" className="h-12" loading={inspecting} disabled={!url.trim()}>
+              Preview
             </Button>
-          </form>
+          </div>
+        </form>
 
-          {inspectErr && <div className="selectable rounded-lg border border-err/20 bg-err/[0.06] px-3 py-2 font-mono text-[12px] text-err">{inspectErr}</div>}
+        {inspectErr && !loginWall && <div className="selectable rounded-lg border border-err/20 bg-err/[0.06] px-3 py-2 font-mono text-[12px] text-err">{inspectErr}</div>}
+        {inspectErr && loginWall && <LoginPrompt error={cleanError(inspectErr)} current={cookiePrefs.source} onConnect={(s) => void connectSession(s)} />}
 
-          {inspecting && (
-            <div className="flex animate-pulse gap-4 rounded-xl border border-line bg-panel p-4">
-              <div className="aspect-video w-56 rounded-lg bg-ink/[0.05]" />
-              <div className="flex flex-1 flex-col gap-2 pt-1">
-                <div className="h-4 w-3/4 rounded bg-ink/[0.06]" />
-                <div className="h-3 w-1/3 rounded bg-ink/[0.05]" />
-              </div>
+        {inspecting && (
+          <div className="flex animate-pulse flex-col gap-4 rounded-2xl border border-line bg-panel p-4 sm:flex-row">
+            <div className="aspect-video w-full rounded-lg bg-ink/[0.05] sm:w-56" />
+            <div className="flex flex-1 flex-col gap-2 pt-1">
+              <div className="h-4 w-3/4 rounded bg-ink/[0.06]" />
+              <div className="h-3 w-1/3 rounded bg-ink/[0.05]" />
             </div>
-          )}
+          </div>
+        )}
 
-          {info && (
-            <div className="animate-fade-in flex flex-col gap-4 rounded-xl border border-line bg-panel p-4 sm:flex-row">
-              <div className="relative aspect-video w-full shrink-0 sm:w-60 overflow-hidden rounded-lg bg-black">
-                {info.thumbnail ? <img src={info.thumbnail} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : <Film className="m-auto size-6 text-subtle" />}
+        {info && (
+          <div data-testid="media-preview" className="animate-fade-in flex flex-col gap-4 rounded-2xl border border-line bg-panel p-3 shadow-[var(--shadow-card)] sm:p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:gap-4">
+              <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-xl bg-black sm:w-56">
+                {info.thumbnail ? <img src={info.thumbnail} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : <Film className="absolute inset-0 m-auto size-6 text-subtle" />}
                 {info.duration != null && <span className="absolute right-1.5 bottom-1.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] text-white">{formatDuration(info.duration)}</span>}
               </div>
-              <div className="flex min-w-0 flex-1 flex-col gap-2">
-                <div className="selectable line-clamp-2 text-[15px] font-medium leading-snug">{info.title}</div>
-                <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
-                  {info.channel && <span>{info.channel}</span>}
-                  {info.viewCount != null && <span className="text-subtle">· {info.viewCount.toLocaleString()} views</span>}
-                  {info.uploadDate && <span className="text-subtle">· {info.uploadDate.replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')}</span>}
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <div data-testid="media-title" className="selectable line-clamp-2 text-[15px] leading-snug font-semibold">
+                  {info.title}
                 </div>
-                <div className="mt-auto flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted">
+                  {info.channel && <span className="font-medium text-fg">{info.channel}</span>}
+                  {info.handle && info.handle !== `@${info.channel}` && <span className="text-subtle">{info.handle}</span>}
+                  {info.duration != null && <span className="text-subtle">· {formatDuration(info.duration)}</span>}
+                </div>
+                <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
                   <SiteBadge url={info.webpageUrl} />
-                  {[...new Set(info.formats.map((f) => f.height).filter((h): h is number => !!h && h >= 240))]
-                    .sort((a, b) => b - a)
-                    .slice(0, 6)
-                    .map((h) => (
-                      <Badge key={h}>{h >= 2160 ? '4K' : `${h}p`}</Badge>
-                    ))}
                   {info.isPlaylist && (
                     <Badge tone="accent">
                       <ListVideo className="size-3" /> Playlist · {info.entryCount ?? '?'} videos
                     </Badge>
                   )}
-                  {formats.length > 0 && <Badge>{formats.length} formats</Badge>}
                 </div>
               </div>
             </div>
-          )}
 
-          {!hasInput && queue.length === 0 && (
-            <div className="flex flex-col items-center gap-3 py-10 text-center">
-              <div className="flex flex-wrap justify-center gap-2">
-                {PRESETS.map((p) => {
-                  const Icon = p.icon;
-                  return (
-                    <span key={p.id} className="flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1 text-[11.5px] text-muted">
-                      <Icon className="size-3 text-accent" />
-                      {p.title}
-                    </span>
-                  );
-                })}
-              </div>
-              <div className="max-w-md text-[12px] text-subtle">Paste a link above. The quality presets and the download folder show up once there's something to download.</div>
+            {/* Format pills */}
+            <div role="radiogroup" aria-label="Format" className="flex flex-wrap gap-2">
+              {MAIN.filter((p) => p.id !== '4k' || top >= 2160).map((p) => {
+                const Icon = p.icon;
+                const sel = preset === p.id;
+                const size = estimateSize(info, p.id);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={sel}
+                    data-testid={`fmt-${p.id}`}
+                    onClick={() => {
+                      setPreset(p.id);
+                      setFormatId(null);
+                    }}
+                    className={cx(
+                      'flex min-h-10 items-center gap-2 rounded-full border px-3.5 text-[12.5px] font-medium transition-colors',
+                      sel ? 'border-accent bg-accent text-accent-ink' : 'border-line bg-panel-2 text-fg hover:border-line-strong',
+                    )}
+                  >
+                    <Icon className="size-3.5" />
+                    {p.title}
+                    {size != null && !info.isPlaylist && <span className={cx('font-mono text-[11px]', sel ? 'text-accent-ink/80' : 'text-subtle')}>~{formatBytes(size * clipFactor, 0)}</span>}
+                  </button>
+                );
+              })}
             </div>
-          )}
 
-          {hasInput && (
-            <div className="animate-reveal flex flex-col gap-5">
-          {/* Presets */}
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-7">
-            {PRESETS.map((p) => {
-              const Icon = p.icon;
-              const sel = preset === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => {
-                    setPreset(p.id);
-                    setFormatId(null);
-                  }}
-                  title={p.flags}
-                  className={cx(
-                    'flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left transition-all',
-                    sel ? 'border-accent/60 bg-accent/[0.08] shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_14%,transparent)]' : 'border-line bg-panel hover:-translate-y-0.5 hover:border-line-strong',
-                  )}
-                >
-                  <Icon className={cx('size-4', sel ? 'text-accent' : 'text-muted')} />
-                  <div>
-                    <div className="text-[13px] font-medium">{p.title}</div>
-                    <div className="text-[11.5px] text-subtle">{p.sub}</div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Formats */}
-          {info && formats.length > 0 && !info.isPlaylist && preset !== 'subs' && (
-            <div className="rounded-xl border border-line bg-panel">
-              <button type="button" className="flex h-10 w-full items-center gap-2 px-4 text-[12.5px] text-muted hover:text-fg" onClick={() => setShowFormats((s) => !s)}>
-                <ChevronDown className={cx('size-3.5 transition-transform', !showFormats && '-rotate-90')} />
-                Pick an exact format
-                {formatId && <Badge tone="accent">#{formatId} selected</Badge>}
+            <div className="rounded-xl border border-line">
+              <button type="button" className="flex h-10 w-full items-center gap-2 px-3 text-[12.5px] text-muted hover:text-fg" onClick={() => setShowMore((s) => !s)}>
+                <ChevronDown className={cx('size-3.5 transition-transform', !showMore && '-rotate-90')} />
+                More formats
+                {(MORE.some((m) => m.id === preset) || formatId) && <Badge tone="accent">{formatId ? `#${formatId}` : PRESET_LABEL[preset]}</Badge>}
               </button>
-              {showFormats && (
-                <div className="max-h-72 overflow-y-auto border-t border-line">
-                  <table className="w-full text-[12px]">
-                    <thead className="sticky top-0 bg-panel text-left text-[10.5px] tracking-wider text-subtle uppercase">
-                      <tr>
-                        {['ID', 'Type', 'Quality', 'Codec', 'Ext', 'Size'].map((h) => (
-                          <th key={h} className="px-4 py-2 font-medium">
-                            {h}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {formats.map((f) => (
-                        <tr
-                          key={f.id}
-                          onClick={() => {
-                            setFormatId(f.id);
-                            setPreset('format');
-                          }}
-                          className={cx('cursor-default border-t border-line', formatId === f.id ? 'bg-accent/10' : 'hover:bg-ink/[0.03]')}
-                        >
-                          <td className="px-4 py-1.5 font-mono text-muted">{f.id}</td>
-                          <td className="px-4 py-1.5">{f.kind === 'audio' ? <Badge>audio</Badge> : f.kind === 'video' ? <Badge tone="accent">video</Badge> : <Badge tone="ok">av</Badge>}</td>
-                          <td className="px-4 py-1.5 font-mono">{f.height ? `${f.height}p${f.fps && f.fps > 30 ? Math.round(f.fps) : ''}` : f.abr ? `${Math.round(f.abr)}k` : f.note ?? '—'}</td>
-                          <td className="px-4 py-1.5 font-mono text-subtle">{(f.vcodec ?? f.acodec ?? '').split('.')[0]}</td>
-                          <td className="px-4 py-1.5 font-mono text-subtle">{f.ext}</td>
-                          <td className="px-4 py-1.5 font-mono text-subtle">{formatBytes(f.filesize)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              {showMore && (
+                <div className="flex flex-col gap-3 border-t border-line p-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {MORE.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setPreset(m.id);
+                          setFormatId(null);
+                        }}
+                        className={cx('h-8 rounded-full border px-3 text-[12px]', preset === m.id ? 'border-accent bg-accent/10 text-fg' : 'border-line bg-panel-2 text-muted hover:text-fg')}
+                      >
+                        {m.title}
+                      </button>
+                    ))}
+                  </div>
+                  {formats.length > 0 && !info.isPlaylist && (
+                    <div className="max-h-64 overflow-auto rounded-lg border border-line">
+                      <table className="w-full text-[12px]">
+                        <thead className="sticky top-0 bg-panel text-left text-[11px] text-subtle">
+                          <tr>
+                            {['ID', 'Type', 'Quality', 'Codec', 'Size'].map((h) => (
+                              <th key={h} className="px-3 py-2 font-medium">
+                                {h}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {formats.map((f) => (
+                            <tr
+                              key={f.id}
+                              onClick={() => {
+                                setFormatId(f.id);
+                                setPreset('format');
+                              }}
+                              className={cx('cursor-default border-t border-line', formatId === f.id ? 'bg-accent/10' : 'hover:bg-ink/[0.03]')}
+                            >
+                              <td className="px-3 py-1.5 font-mono text-muted">{f.id}</td>
+                              <td className="px-3 py-1.5">{f.kind === 'audio' ? 'audio' : f.kind === 'video' ? 'video' : 'video+audio'}</td>
+                              <td className="px-3 py-1.5 font-mono">{f.height ? `${f.height}p${f.fps && f.fps > 30 ? Math.round(f.fps) : ''}` : f.abr ? `${Math.round(f.abr)}k` : (f.note ?? '—')}</td>
+                              <td className="px-3 py-1.5 font-mono text-subtle">{(f.vcodec ?? f.acodec ?? '').split('.')[0]}</td>
+                              <td className="px-3 py-1.5 font-mono text-subtle">{formatBytes(f.filesize)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-          )}
 
-          {/* Clip range */}
-          {info && !info.isPlaylist && info.duration != null && info.duration > 1 && preset !== 'subs' && (
-            <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel px-4 py-3">
-              <Switch
-                checked={clip.on}
-                onChange={(on) => setClip({ on, start: 0, end: Math.min(info.duration ?? 0, preset === 'gif' ? 8 : info.duration ?? 0) })}
-                label="Download only a clip"
-                hint={preset === 'gif' ? 'Recommended for GIFs: keep it short' : 'Cuts on the server side; only that section is downloaded'}
-              />
-              {clip.on && <TrimBar duration={info.duration} start={clip.start} end={clip.end} onChange={(a, b) => setClip({ on: true, start: a, end: b })} />}
-            </div>
-          )}
+            {canClip && info.duration != null && (
+              <div className="flex flex-col gap-3 rounded-xl border border-line px-3 py-3">
+                <Switch
+                  checked={clip.on}
+                  onChange={(on) => setClip((c) => ({ on, start: c.end > c.start ? c.start : 0, end: c.end > c.start ? c.end : (info.duration ?? 0) }))}
+                  label="Trim Clip"
+                  hint="Only the part you pick is downloaded, not the whole video"
+                />
+                {clip.on && <ClipTrimmer duration={info.duration} start={clip.start} end={clip.end} thumbnail={info.thumbnail} onChange={(a, b) => setClip({ on: true, start: a, end: b })} />}
+              </div>
+            )}
 
-          {/* Options */}
-          <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel px-4 py-3 md:flex-row md:flex-wrap md:items-center md:gap-x-6">
-            <Switch checked={playlist} onChange={setPlaylist} label="Playlist mode" hint="Whole playlist, numbered files" />
-            <div className="flex items-center gap-2">
-              <Switch checked={!!cookies} onChange={(on) => setCookies(on ? 'chrome' : '')} label="Use browser cookies" hint="For login-gated Reels and posts" />
-              {cookies && (
-                <Select<string> value={cookies} onChange={setCookies} className="w-28" options={COOKIE_BROWSERS.map((b) => ({ value: b, label: b[0].toUpperCase() + b.slice(1) }))} />
-              )}
-              {cookies && <Cookie className="size-3.5 shrink-0 text-subtle" aria-hidden />}
-            </div>
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <FolderOpen className="size-4 shrink-0 text-subtle" />
-              <span className="selectable min-w-0 flex-1 truncate font-mono text-[11.5px] text-muted" title={outputDir}>
-                {outputDir || '~/Downloads/MK-Toolbox'}
-              </span>
-              <Button
-                size="sm"
-                onClick={async () => {
-                  const d = await pickFolder('Download folder');
-                  if (d) setOutputDir(d);
-                }}
-              >
-                Change
+            <Switch
+              checked={autoTr}
+              onChange={(on) => {
+                setAutoTr(on);
+                setAutoTranscribe(on);
+              }}
+              label="Auto-transcribe after download"
+              hint="Adds the saved video to the Transcript Maker queue (local Whisper)"
+            />
+
+            {info.isPlaylist && <Switch checked={playlist} onChange={setPlaylist} label="Download the whole playlist" hint="Files are numbered in playlist order" />}
+
+            <div className="flex flex-col gap-2 border-t border-line pt-3 sm:flex-row sm:items-center">
+              <button type="button" onClick={async () => {
+                const d = await pickFolder('Download folder');
+                if (d) setOutputDir(d);
+              }} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1 text-left text-muted hover:text-fg" title="Change download folder">
+                <FolderOpen className="size-4 shrink-0 text-subtle" />
+                <span className="selectable min-w-0 truncate font-mono text-[11.5px]">{outputDir || '~/Downloads/MK-Toolbox'}</span>
+                <span className="shrink-0 text-[11.5px] text-accent">Change</span>
+              </button>
+              <Button variant="primary" size="lg" className="h-12 sm:h-11" data-testid="start-download" icon={<Download className="size-4" />} disabled={!!ytMissing} onClick={() => void start()}>
+                {clipping ? `Download clip (${clock(clip.end - clip.start)})` : `Download ${preset === 'format' && formatId ? `#${formatId}` : PRESET_LABEL[preset]}`}
               </Button>
-              <IconButton label="Open folder" disabled={!outputDir} onClick={() => void revealPath(outputDir)}>
-                <FolderOpen className="size-3.5" />
-              </IconButton>
             </div>
-            <Button variant="primary" size="lg" icon={<Download className="size-4" />} disabled={!url.trim() || !!ytMissing || android} onClick={() => void start()}>
-              Download {preset === 'format' && formatId ? `#${formatId}` : PRESET_LABEL[preset]}
-            </Button>
           </div>
+        )}
 
-            </div>
-          )}
+        {!info && !inspecting && !inspectErr && queue.length === 0 && (
+          <div className="flex flex-col items-center gap-2 py-8 text-center">
+            <Clapperboard className="size-6 text-subtle" />
+            <div className="text-[13.5px] font-medium">Paste a link to see the video here</div>
+            <div className="max-w-sm text-[12.5px] text-subtle">Pick a quality, trim it if you only need part of it, and it's saved as an MP4 that plays on any phone or in WhatsApp.</div>
+          </div>
+        )}
 
-          {/* Queue */}
+        {/* Queue */}
+        {queue.length > 0 && (
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
-              <span className="label">Queue</span>
+              <span className="text-[13px] font-semibold">
+                Downloads {active > 0 && <span className="font-normal text-subtle">· {active} in progress</span>}
+              </span>
               {queue.some((q) => ['done', 'error', 'cancelled'].includes(q.status)) && (
                 <Button size="sm" variant="ghost" onClick={() => setQueue((qs) => qs.filter((q) => !['done', 'error', 'cancelled'].includes(q.status)))}>
                   Clear finished
                 </Button>
               )}
             </div>
-            {queue.length === 0 && <div className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-[12.5px] text-subtle">Downloads appear here with live speed and ETA.</div>}
             {queue.map((q) => (
               <QueueRow
                 key={q.id}
@@ -523,12 +576,73 @@ export default function MediaDownloader() {
                 onRetry={() => void start(q)}
                 onRemove={() => setQueue((qs) => qs.filter((x) => x.id !== q.id))}
                 onVisualize={(path) => nav.go('reel', 'visualize', { path, title: q.title ?? q.label, url: q.url })}
+                onLogin={() => {
+                  setUrl(q.url);
+                  setInspectErr(`${LOGIN_PREFIX}${cleanError(q.message)}`);
+                  window.scrollTo({ top: 0 });
+                }}
               />
             ))}
           </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Friendly "sign in first" card with one-click browser session choices. */
+function LoginPrompt({ error, current, onConnect }: { error: string; current: CookieSource; onConnect: (s: CookieSource) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div data-testid="login-prompt" className="animate-reveal flex flex-col gap-3 rounded-2xl border border-accent/30 bg-accent/[0.05] p-4">
+      <div className="flex items-start gap-3">
+        <LogIn className="mt-0.5 size-5 shrink-0 text-accent" />
+        <div className="min-w-0">
+          <div className="text-[14px] font-semibold">This link needs you to be signed in</div>
+          <p className="text-[12.5px] text-muted">
+            {current
+              ? `Your ${cookieLabel(current)} session didn't work for this link. Make sure you're signed in there, or try another browser.`
+              : 'Instagram Reels and private posts only open for signed-in accounts. MK Toolbox can use the session from a browser where you are already signed in.'}
+          </p>
+          <p className="selectable mt-1 line-clamp-2 font-mono text-[11px] text-subtle">{error}</p>
         </div>
       </div>
-    </>
+      {!open ? (
+        <Button variant="primary" size="lg" className="h-auto min-h-11 self-stretch py-2 text-left whitespace-normal sm:self-start" data-testid="connect-session" icon={<LogIn className="size-4" />} onClick={() => setOpen(true)}>
+          Connect Browser Session for Private/Reel Links
+        </Button>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {COOKIE_BROWSERS.map((b) => (
+            <Button key={b} size="lg" variant={current === b ? 'primary' : 'secondary'} onClick={() => onConnect(b)} data-testid={`session-${b}`}>
+              {cookieLabel(b)}
+            </Button>
+          ))}
+          <Button size="lg" variant="ghost" icon={<FileUp className="size-4" />} onClick={() => onConnect('file')}>
+            Import cookies.txt
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AndroidNotice() {
+  const nav = useNav();
+  return (
+    <div className="flex flex-1 items-center justify-center overflow-y-auto p-4">
+      <div data-testid="android-downloader" className="flex max-w-md flex-col gap-3 rounded-2xl border border-line bg-panel p-5">
+        <Smartphone className="size-6 text-accent" />
+        <div className="text-[15px] font-semibold">Downloading runs on the computer app</div>
+        <p className="text-[13px] text-muted">
+          Saving Reels and trimming clips needs yt-dlp and ffmpeg, which Android doesn't allow apps to run. Use MK Toolbox on Windows, macOS or Linux to download, then send the MP4 to this phone with LocalSend.
+        </p>
+        <p className="text-[13px] text-muted">Videos already on this phone open in the Reel Visualizer.</p>
+        <Button variant="primary" size="lg" icon={<Film className="size-4" />} onClick={() => nav.go('reel')}>
+          Open Reel Visualizer
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -542,72 +656,92 @@ function SiteBadge({ url }: { url: string }) {
   );
 }
 
-function QueueRow({ q, onRetry, onRemove, onVisualize }: { q: QueueItem; onRetry: () => void; onRemove: () => void; onVisualize: (path: string) => void }) {
+function QueueRow({ q, onRetry, onRemove, onVisualize, onLogin }: { q: QueueItem; onRetry: () => void; onRemove: () => void; onVisualize: (path: string) => void; onLogin: () => void }) {
   const toast = useToast();
+  const { report } = useSystem();
   const video = q.filepath && VIDEO_FILE.test(q.filepath) ? q.filepath : null;
   const running = q.status === 'starting' || q.status === 'downloading' || q.status === 'processing';
   const pct = q.percent ?? 0;
+  const sendLocal = async () => {
+    try {
+      await api.launchLocalSend();
+      if (q.filepath) await revealPath(q.filepath);
+      toast.ok('LocalSend is open. Drag the file from the folder into it, or pick it there.');
+    } catch (e) {
+      toast.error(`${errMsg(e).split('.')[0]}. Install it with: ${INSTALL.localsend[installOs(report?.os)]}`);
+    }
+  };
   return (
-    <div className="flex gap-3 rounded-xl border border-line bg-panel p-3">
-      <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-md bg-black">
-        {q.thumbnail ? <img src={q.thumbnail} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : <Film className="m-auto mt-5 size-5 text-subtle" />}
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
-        <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={q.title ?? q.label}>
-            {q.title ?? q.label}
-          </span>
-          <Badge>{PRESET_LABEL[q.preset]}</Badge>
-          {q.playlist && <Badge tone="accent">Playlist{q.item ? ` ${q.item}` : ''}</Badge>}
+    <div data-testid="queue-row" className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-3 sm:flex-row">
+      <div className="flex min-w-0 flex-1 gap-3">
+        <div className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-md bg-black sm:w-28">
+          {q.thumbnail ? <img src={q.thumbnail} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : <Film className="absolute inset-0 m-auto size-5 text-subtle" />}
         </div>
-        {running && (
-          <>
-            <Progress value={pct} indeterminate={q.status === 'starting' || q.status === 'processing'} />
-            <div className="flex gap-4 font-mono text-[11px] text-subtle">
-              <span className="text-fg">{q.status === 'processing' ? 'Processing (ffmpeg)…' : q.status === 'starting' ? 'Starting…' : `${pct.toFixed(1)}%`}</span>
-              {q.status === 'downloading' && (
-                <>
-                  <span>{formatSpeed(q.speed)}</span>
-                  <span>ETA {q.eta != null ? formatDuration(q.eta) : '—'}</span>
-                  <span>
-                    {formatBytes(q.downloaded)} / {formatBytes(q.total)}
-                  </span>
-                </>
-              )}
-            </div>
-          </>
-        )}
-        {q.status === 'done' && (
-          <div className="flex items-center gap-1.5 text-[12px] text-ok">
-            <CheckCircle2 className="size-3.5" /> Done{q.files && q.files.length > 1 ? ` · ${q.files.length} files` : ''}
-            {q.filepath && <span className="selectable truncate font-mono text-[11px] text-subtle">{q.filepath}</span>}
+        <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={q.title ?? q.label}>
+              {q.title ?? q.label}
+            </span>
+            <Badge>{q.section ? `Clip · ${PRESET_LABEL[q.preset]}` : PRESET_LABEL[q.preset]}</Badge>
+            {q.playlist && <Badge tone="accent">Playlist{q.item ? ` ${q.item}` : ''}</Badge>}
           </div>
-        )}
-        {q.status === 'error' && <div className="selectable line-clamp-2 font-mono text-[11.5px] text-err">{q.message}</div>}
-        {q.status === 'cancelled' && <div className="text-[12px] text-subtle">Cancelled</div>}
+          {running && (
+            <>
+              <Progress value={pct} indeterminate={q.status === 'starting' || q.status === 'processing'} />
+              <div className="flex flex-wrap gap-x-4 font-mono text-[11px] text-subtle">
+                <span className="text-fg">{q.status === 'processing' ? (q.message && !q.message.startsWith('[') ? q.message : 'Finishing up…') : q.status === 'starting' ? 'Starting…' : `${pct.toFixed(1)}%`}</span>
+                {q.status === 'downloading' && (
+                  <>
+                    <span>{formatSpeed(q.speed)}</span>
+                    <span>{q.eta != null ? `${formatDuration(q.eta)} left` : ''}</span>
+                    <span>
+                      {formatBytes(q.downloaded)} / {formatBytes(q.total)}
+                    </span>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+          {q.status === 'done' && (
+            <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-ok">
+              <CheckCircle2 className="size-3.5 shrink-0" /> Saved{q.files && q.files.length > 1 ? ` · ${q.files.length} files` : ''}
+              {q.filepath && <span className="selectable truncate font-mono text-[11px] text-subtle">{q.filepath}</span>}
+            </div>
+          )}
+          {q.status === 'error' && <div className="selectable line-clamp-2 font-mono text-[11.5px] text-err">{cleanError(q.message)}</div>}
+          {q.status === 'cancelled' && <div className="text-[12px] text-subtle">Cancelled</div>}
+        </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
         {running && (
           <Button size="sm" variant="danger" icon={<Ban className="size-3.5" />} onClick={() => void api.cancelJob(q.id)}>
             Cancel
           </Button>
         )}
         {q.status === 'done' && (
-          <div className="flex flex-wrap justify-end gap-1">
+          <>
             {q.filepath && (
               <Button size="sm" icon={<ExternalLink className="size-3.5" />} onClick={() => void api.openPath(q.filepath!).catch((e) => toast.error(errMsg(e)))}>
                 Open File
               </Button>
             )}
+            <Button size="sm" variant="ghost" icon={<Send className="size-3.5" />} onClick={() => void sendLocal()}>
+              Send via LocalSend
+            </Button>
             <Button size="sm" variant="ghost" icon={<FolderOpen className="size-3.5" />} onClick={() => void revealPath(q.filepath ?? q.outputDir)}>
-              Reveal in Folder
+              Show in Folder
             </Button>
             {video && (
               <Button size="sm" variant="ghost" icon={<Clapperboard className="size-3.5" />} onClick={() => onVisualize(video)}>
-                Send to Reel Visualizer
+                Play
               </Button>
             )}
-          </div>
+          </>
+        )}
+        {q.status === 'error' && isLoginWall(q.message) && (
+          <Button size="sm" variant="primary" icon={<LogIn className="size-3.5" />} onClick={onLogin}>
+            Connect session
+          </Button>
         )}
         {(q.status === 'error' || q.status === 'cancelled') && (
           <Button size="sm" icon={<RotateCw className="size-3.5" />} onClick={onRetry}>
@@ -623,4 +757,3 @@ function QueueRow({ q, onRetry, onRemove, onVisualize }: { q: QueueItem; onRetry
     </div>
   );
 }
-

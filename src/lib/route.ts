@@ -81,13 +81,17 @@ export function actionsFor(kind: Kind, count: number): RouteAction[] {
     case 'video':
       return [
         a({ id: 'reel', label: count > 1 ? `Visualize ${count} videos` : 'Play & transcribe', hint: 'Storyboard, transcript, digest', module: 'reel', tool: 'visualize', target: 'reel' }),
+        a({ id: 'transcript', label: count > 1 ? `Transcribe ${count} videos` : 'Transcribe to text', hint: 'Local Whisper, copy or download', module: 'transcript', tool: 'make', target: 'transcript', desktopOnly: true }),
         a({ id: 'trim', label: 'Trim', hint: 'Cut a clip', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'trim' }, single: true, desktopOnly: true }),
         a({ id: 'compress', label: 'Compress video', hint: 'H.264, smaller', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'compress' }, single: true, desktopOnly: true }),
         a({ id: 'gif', label: 'Make a GIF', hint: 'Short loop', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'gif' }, single: true, desktopOnly: true }),
         a({ id: 'mp3', label: 'Extract MP3', hint: 'Audio track', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'mp3' }, single: true, desktopOnly: true }),
       ];
     case 'audio':
-      return [a({ id: 'trim', label: 'Trim audio', hint: 'Cut a section', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'trim' }, single: true, desktopOnly: true })];
+      return [
+        a({ id: 'transcript', label: count > 1 ? `Transcribe ${count} files` : 'Transcribe to text', hint: 'Local Whisper, copy or download', module: 'transcript', tool: 'make', target: 'transcript', desktopOnly: true }),
+        a({ id: 'trim', label: 'Trim audio', hint: 'Cut a section', module: 'media', tool: 'trim', target: 'media:trim', intent: { mode: 'trim' }, single: true, desktopOnly: true }),
+      ];
     case 'json':
       return [
         a({ id: 'json', label: 'Format & validate', hint: 'Pretty-print JSON', module: 'dev', tool: 'json', target: 'dev:json', single: true }),

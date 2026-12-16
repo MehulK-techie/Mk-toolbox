@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Download, Minimize2 } from 'lucide-react';
-import { Button, Field, Progress, Segmented, StatRow, Switch, useToast } from '../../components/ui';
+import { Button, cx, Field, Progress, StatRow, Switch, useToast } from '../../components/ui';
 import { useIntent } from '../../lib/nav';
 import { errMsg, formatBytes, savings } from '../../lib/format';
 import { compressPdf, flattenPdf, PRESETS } from '../../lib/pdfCompress';
@@ -10,7 +10,16 @@ import { ShareButton } from '../../components/Share';
 import { FileCard, PageThumb, PdfLoader, ToolLayout, usePdfFile } from './common';
 import { useInbox } from '../../lib/inbox';
 
-type Preset = keyof typeof PRESETS;
+type Preset = 'portal' | 'balanced' | 'max';
+
+const PORTAL_LIMIT = 2 * 1024 * 1024;
+
+/** Human presets instead of raw DPI / quality numbers. */
+const CHOICES: { id: Preset; title: string; sub: string }[] = [
+  { id: 'portal', title: 'Portal Ready (< 2 MB)', sub: 'For college, exam and government upload forms' },
+  { id: 'balanced', title: 'Balanced Quality', sub: 'Noticeably smaller, still crisp to read' },
+  { id: 'max', title: 'Smallest Size', sub: 'As small as possible; photos get softer' },
+];
 
 export default function CompressTool() {
   const toast = useToast();
@@ -26,6 +35,7 @@ export default function CompressTool() {
   const settingsKey = `${pdf?.name}|${pdf?.size}|${preset}|${grayscale}|${flatten}`;
 
   useEffect(() => {
+    if (intent?.data.preset === 'portal') setPreset('portal');
     if (intent?.data.grayscale) {
       setGrayscale(true);
       setFlatten(true);
@@ -39,6 +49,30 @@ export default function CompressTool() {
     setProgress(0);
     setResult(null);
     try {
+      if (preset === 'portal') {
+        // Step down until the file fits: balanced, strongest, then flattened pages.
+        const steps: { opts: (typeof PRESETS)['max']; flat: boolean }[] = [
+          { opts: { ...PRESETS.balanced, grayscale }, flat: flatten },
+          { opts: { ...PRESETS.max, grayscale }, flat: flatten },
+          { opts: { ...PRESETS.max, grayscale, dpi: 110 }, flat: true },
+          { opts: { ...PRESETS.max, grayscale, dpi: 85, quality: 0.4 }, flat: true },
+        ];
+        let best: Uint8Array = pdf.bytes;
+        for (let i = 0; i < steps.length; i++) {
+          const { opts, flat } = steps[i];
+          const tick = (p: number) => setProgress((i + p) / steps.length);
+          const bytes = flat ? await flattenPdf(pdf.bytes, opts, tick) : (await compressPdf(pdf.bytes, opts, tick)).bytes;
+          if (bytes.length < best.length) best = bytes;
+          if (best.length <= PORTAL_LIMIT) break;
+        }
+        const fits = best.length <= PORTAL_LIMIT;
+        setResult({
+          bytes: best,
+          note: fits ? `Fits under 2 MB (${formatBytes(best.length, 2)})` : `Got it down to ${formatBytes(best.length, 2)}, still above 2 MB. Try Split to upload it in parts`,
+          key: settingsKey,
+        });
+        return;
+      }
       const opts = { ...PRESETS[preset], grayscale };
       if (flatten) {
         const bytes = await flattenPdf(pdf.bytes, opts, setProgress);
@@ -113,22 +147,23 @@ export default function CompressTool() {
       }
       side={
         <>
-          <Field label="Compression" hint="Low keeps the most quality">
-            <Segmented
-              full
-              size="sm"
-              value={preset}
-              onChange={setPreset}
-              options={[
-                { value: 'high', label: 'Low' },
-                { value: 'balanced', label: 'Medium' },
-                { value: 'max', label: 'High' },
-              ]}
-            />
-            <span className="text-[11.5px] text-subtle">
-              JPEG q{Math.round(PRESETS[preset].quality * 100)} · images ≤ {PRESETS[preset].maxDim}px
-              {flatten && ` · ${PRESETS[preset].dpi} DPI`}
-            </span>
+          <Field label="Goal">
+            <div className="flex flex-col gap-1.5" role="radiogroup">
+              {CHOICES.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={preset === c.id}
+                  data-testid={`pdf-preset-${c.id}`}
+                  onClick={() => setPreset(c.id)}
+                  className={cx('flex flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors', preset === c.id ? 'border-accent/60 bg-accent/[0.07]' : 'border-line bg-panel hover:border-line-strong')}
+                >
+                  <span className="text-[12.5px] font-medium">{c.title}</span>
+                  <span className="text-[11px] text-subtle">{c.sub}</span>
+                </button>
+              ))}
+            </div>
           </Field>
           <Switch
             checked={grayscale}
@@ -143,16 +178,21 @@ export default function CompressTool() {
             checked={flatten}
             onChange={setFlatten}
             label="Flatten pages to images"
-            hint="Strongest & full grayscale, but text becomes non-selectable"
+            hint="Shrinks the most, but text can no longer be selected"
           />
-          <Button variant="primary" size="lg" icon={<Minimize2 className="size-4" />} disabled={!pdf} loading={progress != null} onClick={() => void run()}>
-            Compress
-          </Button>
-          <Button size="lg" icon={<Download className="size-4" />} disabled={!result} onClick={() => void save()}>
-            Save result
-          </Button>
           <ShareButton size="lg" disabled={!result} file={async () => (pdf && result ? { name: `${safeFileName(stripExt(pdf.name))}-compressed.pdf`, data: result.bytes, type: 'application/pdf' } : null)} />
         </>
+      }
+      action={
+        result && !stale ? (
+          <Button variant="primary" size="lg" data-testid="pdf-compress-save" icon={<Download className="size-4" />} onClick={() => void save()}>
+            Save {formatBytes(result.bytes.length, 1)} PDF
+          </Button>
+        ) : (
+          <Button variant="primary" size="lg" data-testid="pdf-compress-run" icon={<Minimize2 className="size-4" />} disabled={!pdf} loading={progress != null} onClick={() => void run()}>
+            Compress
+          </Button>
+        )
       }
     />
   );

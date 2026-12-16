@@ -18,6 +18,7 @@ const SITES: { re: RegExp; site: Site }[] = [
   { re: /(^|\.)twitch\.tv$/, site: { id: 'twitch', label: 'Twitch', tone: 'bg-[#9146ff]' } },
   { re: /(^|\.)(facebook\.com|fb\.watch)$/, site: { id: 'facebook', label: 'Facebook', tone: 'bg-[#1877f2]' } },
   { re: /(^|\.)tiktok\.com$/, site: { id: 'tiktok', label: 'TikTok', tone: 'bg-[#25f4ee]' } },
+  { re: /(^|\.)(pinterest\.[a-z.]+|pin\.it)$/, site: { id: 'pinterest', label: 'Pinterest', tone: 'bg-[#e60023]' } },
   { re: /(^|\.)(coursera\.org|udemy\.com|khanacademy\.org|nptel\.ac\.in|edx\.org)$/, site: { id: 'edu', label: 'Course', tone: 'bg-ok' } },
 ];
 

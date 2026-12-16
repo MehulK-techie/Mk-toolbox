@@ -308,8 +308,8 @@ export default function OcrTool() {
   return (
     <>
       <ToolHeader
-        title="OCR & Scan Studio"
-        description={`Paste a screenshot (${shortcut('V')}), drop an image or scanned PDF, or take a photo. Crop a region, clean it up, extract editable text. English + Hindi, offline.`}
+        title="Photo & PDF Text Scanner"
+        description={`Paste a screenshot (${shortcut('V')}), take a photo of your notes or open a scanned PDF, and get text you can edit and copy. English and Hindi.`}
         actions={<Badge tone={native ? 'ok' : 'neutral'}>{native ? 'Native tesseract available' : 'Bundled engine (tesseract.js)'}</Badge>}
       />
       <div className="@container flex min-h-0 flex-1 flex-col overflow-y-auto @3xl:flex-row @3xl:overflow-hidden">

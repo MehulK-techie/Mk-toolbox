@@ -21,6 +21,13 @@ interface Item {
 
 const DEFAULT_Q: Record<OutFormat, number> = { webp: 80, avif: 55, jpeg: 82, png: 100, ico: 100 };
 
+/** Plain-language starting points; the detailed controls stay below them. */
+const PRESETS: { id: string; title: string; sub: string; s: Pick<EncodeSettings, 'format' | 'quality' | 'resize' | 'maxWidth'> }[] = [
+  { id: 'social', title: 'WhatsApp / Social Ready', sub: 'JPG, 1600 px wide, small', s: { format: 'jpeg', quality: 80, resize: 'width', maxWidth: 1600 } },
+  { id: 'hq', title: 'High Quality', sub: 'JPG at full size, barely compressed', s: { format: 'jpeg', quality: 94, resize: 'none', maxWidth: 1920 } },
+  { id: 'privacy', title: 'Strip Location Data', sub: 'Same photo, GPS and camera info removed', s: { format: 'jpeg', quality: 97, resize: 'none', maxWidth: 1920 } },
+];
+
 export default function ImageOptimizer() {
   const toast = useToast();
   const intent = useIntent('image');
@@ -125,7 +132,7 @@ export default function ImageOptimizer() {
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
       <div className={items.length ? 'flex min-w-0 flex-1 flex-col p-4 md:overflow-y-auto md:p-6' : 'flex min-w-0 flex-1 flex-col md:overflow-y-auto'}>
         <div className={items.length ? 'flex flex-col gap-4' : 'm-auto flex w-full max-w-2xl flex-col gap-4 p-4 md:p-6'}>
-          <Dropzone compact={items.length > 0} accept="image/png,image/jpeg,image/webp,image/avif,image/gif,image/bmp,.png,.jpg,.jpeg,.webp,.avif" onFiles={(f) => void add(f)} title={items.length ? 'Add more images' : 'Drop PNG, JPG or WebP images'} subtitle="Batch convert, resize and strip EXIF. Nothing is uploaded" icon={<ImageDown className="size-4" />} />
+          <Dropzone compact={items.length > 0} accept="image/png,image/jpeg,image/webp,image/avif,image/gif,image/bmp,.png,.jpg,.jpeg,.webp,.avif" onFiles={(f) => void add(f)} title={items.length ? 'Add more images' : 'Drop PNG, JPG or WebP images'} subtitle="Add one photo or a whole batch" icon={<ImageDown className="size-4" />} />
 
           {items.length > 0 && (
             <>
@@ -194,6 +201,33 @@ export default function ImageOptimizer() {
       {/* Settings appear once there are images to work on. */}
       <aside hidden={!items.length} className="animate-slide-in w-full shrink-0 border-t border-line bg-sunken p-4 md:w-[300px] md:overflow-y-auto md:border-t-0 md:border-l md:p-5">
         <div className="flex flex-col gap-5">
+          <Field label="Preset">
+            <div className="flex flex-col gap-1.5" role="radiogroup">
+              {PRESETS.map((p) => {
+                const on = format === p.s.format && quality === p.s.quality && resize === p.s.resize && (p.s.resize !== 'width' || maxWidth === p.s.maxWidth) && !lossless;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    data-testid={`img-preset-${p.id}`}
+                    onClick={() => {
+                      setFormat(p.s.format);
+                      setQuality(p.s.quality);
+                      setResize(p.s.resize);
+                      setMaxWidth(p.s.maxWidth);
+                      setLossless(false);
+                    }}
+                    className={cx('flex flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors', on ? 'border-accent/60 bg-accent/[0.07]' : 'border-line bg-panel hover:border-line-strong')}
+                  >
+                    <span className="text-[12.5px] font-medium">{p.title}</span>
+                    <span className="text-[11px] text-subtle">{p.sub}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
           <Field label="Output format">
             <Segmented
               full

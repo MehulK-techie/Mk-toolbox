@@ -92,7 +92,7 @@ export default function MarkdownTool() {
         </div>
         <div className="min-h-0 overflow-y-auto bg-sunken p-6">
           {/* A "paper" preview; the PDF uses the same structure with print typography. */}
-          <div className="md-preview mx-auto max-w-[620px] rounded-lg bg-white px-10 py-9 text-zinc-900 shadow-pop [&_a]:text-cyan-700 [&_blockquote]:text-zinc-500 [&_code]:bg-zinc-100 [&_pre]:border-zinc-200 [&_pre]:bg-zinc-100 [&_td]:border-zinc-200 [&_th]:border-zinc-200" dangerouslySetInnerHTML={{ __html: preview }} />
+          <div className="md-preview mx-auto max-w-[620px] rounded-lg bg-white px-10 py-9 text-zinc-900 shadow-pop [&_a]:text-indigo-700 [&_blockquote]:text-zinc-500 [&_code]:bg-zinc-100 [&_pre]:border-zinc-200 [&_pre]:bg-zinc-100 [&_td]:border-zinc-200 [&_th]:border-zinc-200" dangerouslySetInnerHTML={{ __html: preview }} />
         </div>
       </div>
       <aside className="flex w-[260px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-sunken p-5">
@@ -109,7 +109,7 @@ export default function MarkdownTool() {
           <Segmented full size="sm" value={margin} onChange={setMargin} options={[{ value: 'normal', label: 'Normal' }, { value: 'narrow', label: 'Narrow' }]} />
         </Field>
         <Switch checked={pageNumbers} onChange={setPageNumbers} label="Page numbers" />
-        <div className="text-[11px] leading-relaxed text-subtle">Latin, Greek and Cyrillic text is embedded. Other scripts show as “?”: use OCR or Scratchpad export for those.</div>
+        <div className="text-[11px] leading-relaxed text-subtle">Latin, Greek and Cyrillic text is embedded. Other scripts show as “?”: use the Text Scanner for those.</div>
         <Button variant="primary" size="lg" className="mt-auto" icon={<FileDown className="size-4" />} loading={busy} disabled={!src.trim()} onClick={() => void create()}>
           Create PDF
         </Button>

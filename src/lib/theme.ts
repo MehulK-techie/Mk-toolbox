@@ -19,7 +19,7 @@ export function resolvedTheme(pref = getThemePref()): 'dark' | 'light' {
 function apply() {
   const t = resolvedTheme();
   document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#f6f7f9' : '#0b0c0f');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#f8f9fb' : '#111215');
   listeners.forEach((l) => l());
 }
 

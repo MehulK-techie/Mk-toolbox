@@ -1,97 +1,70 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowRight, ArrowUpRight, ClipboardPaste, CloudOff, FileQuestion, Link2, Upload, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  ArrowRight,
+  ClipboardPaste,
+  Clapperboard,
+  FileAudio,
+  FileImage,
+  FileQuestion,
+  FileText,
+  FileVideo,
+  Link2,
+  Minimize2,
+  Paperclip,
+  QrCode,
+  ScanText,
+  Send,
+  X,
+} from 'lucide-react';
 import { Button, cx, useToast } from '../../components/ui';
 import { ingestPaste, SmartClipboardBanner } from '../../components/Clipboard';
-import { readSystemClipboard, recordImage, recordText, useClipboardState } from '../../lib/clipboard';
+import { readSystemClipboard, recordImage, recordText } from '../../lib/clipboard';
 import { sendFiles } from '../../lib/inbox';
-import { hasModule, moduleById, useNav, type ModuleId } from '../../lib/nav';
+import { moduleById, useNav, type Intent, type ModuleId } from '../../lib/nav';
 import { actionsFor, isUrl, KIND_LABEL, kindOf, type Kind, type RouteAction } from '../../lib/route';
 import { formatBytes } from '../../lib/format';
-import { isAndroid, kbdLabel, shortcut } from '../../lib/platform';
+import { isAndroid, shortcut } from '../../lib/platform';
+import { api, isTauri, openExternal, revealPath } from '../../lib/tauri';
+import { errMsg } from '../../lib/format';
+import { removeRecent, useRecent, type RecentItem, type RecentKind } from '../../lib/recent';
+import { INSTALL, installOs, useSystem } from '../../lib/system';
+import { useIsMobile } from '../../lib/useMobile';
 
-type Chip = { label: string; tool: string; intent?: Record<string, string> };
-const CARDS: { id: ModuleId; chips: Chip[] }[] = [
-  {
-    id: 'pdf',
-    chips: [
-      { label: 'Merge & reorder', tool: 'merge' },
-      { label: 'Compress', tool: 'compress' },
-      { label: 'Images → PDF', tool: 'convert', intent: { mode: 'img2pdf' } },
-      { label: 'Sign', tool: 'sign', intent: { mode: 'sign' } },
-    ],
-  },
-  {
-    id: 'qr',
-    chips: [
-      { label: 'Link', tool: 'make', intent: { mode: 'url' } },
-      { label: 'Wi-Fi', tool: 'make', intent: { mode: 'wifi' } },
-      { label: 'UPI', tool: 'make', intent: { mode: 'upi' } },
-      { label: 'With logo', tool: 'make', intent: { logo: '1' } },
-    ],
-  },
-  {
-    id: 'image',
-    chips: [
-      { label: 'Under 100 KB', tool: 'compress', intent: { kb: '100' } },
-      { label: 'Under 50 KB', tool: 'compress', intent: { kb: '50' } },
-      { label: 'Passport photo', tool: 'crop', intent: { preset: 'passport' } },
-      { label: 'To WebP', tool: 'optimize', intent: { format: 'webp' } },
-    ],
-  },
-  {
-    id: 'ocr',
-    chips: [
-      { label: 'Screenshot → text', tool: 'ocr' },
-      { label: 'Scanned PDF', tool: 'ocr' },
-    ],
-  },
-  {
-    id: 'media',
-    chips: [
-      { label: 'Best MP4', tool: 'download', intent: { preset: 'best' } },
-      { label: 'MP3 320k', tool: 'download', intent: { preset: 'mp3' } },
-      { label: 'Trim', tool: 'trim', intent: { mode: 'trim' } },
-    ],
-  },
-  {
-    id: 'reel',
-    chips: [
-      { label: 'Play local video', tool: 'visualize' },
-      { label: 'Transcript', tool: 'visualize' },
-      { label: 'AI digest', tool: 'visualize' },
-    ],
-  },
-  {
-    id: 'dev',
-    chips: [
-      { label: 'JSON', tool: 'json' },
-      { label: 'JWT', tool: 'jwt' },
-      { label: 'Diff', tool: 'diff' },
-      { label: 'Regex', tool: 'regex' },
-    ],
-  },
+interface QuickTask {
+  id: string;
+  title: string;
+  hint: string;
+  icon: ReactNode;
+  module?: ModuleId;
+  tool?: string;
+  intent?: Intent;
+}
+
+const TASKS: QuickTask[] = [
+  { id: 'shrink-pdf', title: 'Shrink a PDF under 2 MB', hint: 'For college and government portals', icon: <Minimize2 className="size-5" />, module: 'pdf', tool: 'compress', intent: { preset: 'portal' } },
+  { id: 'save-reel', title: 'Save an Instagram Reel or video clip', hint: 'Paste the link, keep just the part you need', icon: <Clapperboard className="size-5" />, module: 'media', tool: 'download', intent: { clip: '1' } },
+  { id: 'scan-text', title: 'Scan a photo or notes to text', hint: 'Get words you can edit and copy', icon: <ScanText className="size-5" />, module: 'ocr', tool: 'ocr' },
+  { id: 'make-qr', title: 'Make a UPI or Wi-Fi QR code', hint: 'Get paid or share your Wi-Fi password', icon: <QrCode className="size-5" />, module: 'qr', tool: 'make', intent: { mode: 'upi' } },
+  { id: 'localsend', title: 'Send a file to your phone or laptop', hint: 'Over Wi-Fi with LocalSend, no cable', icon: <Send className="size-5" /> },
 ];
 
-/** Pointer-tracked spotlight for cards. */
-function useSpotlight() {
-  return {
-    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
-      const el = e.currentTarget;
-      const r = el.getBoundingClientRect();
-      el.style.setProperty('--mx', `${e.clientX - r.left}px`);
-      el.style.setProperty('--my', `${e.clientY - r.top}px`);
-    },
-  };
-}
+const KIND_ICON: Record<RecentKind, ReactNode> = {
+  pdf: <FileText className="size-4" />,
+  video: <FileVideo className="size-4" />,
+  audio: <FileAudio className="size-4" />,
+  image: <FileImage className="size-4" />,
+  text: <FileText className="size-4" />,
+  file: <Paperclip className="size-4" />,
+};
 
 export default function Home() {
   const nav = useNav();
   const toast = useToast();
-  const { items } = useClipboardState();
-  const android = isAndroid || !hasModule('media');
+  const { report } = useSystem();
   const [files, setFiles] = useState<File[] | null>(null);
-  const [link, setLink] = useState('');
-  const [reading, setReading] = useState(false);
+  const [over, setOver] = useState(false);
+  const depth = useRef(0);
+  const picker = useRef<HTMLInputElement>(null);
 
   const route = (act: RouteAction, group: File[]) => {
     sendFiles(act.target, act.single ? group.slice(0, 1) : group);
@@ -99,14 +72,8 @@ export default function Home() {
     setFiles(null);
   };
 
-  const openLink = (u: string) => {
-    if (!isUrl(u)) return toast.error('That does not look like a link. Links start with http:// or https://');
-    recordText(u.trim(), { detect: true });
-    setLink('');
-  };
-
-  // Ctrl/⌘+V on Home: images and text go to the smart clipboard banner,
-  // other files to the router.
+  // Ctrl/⌘+V anywhere on Home: files go to the router, images, links and
+  // text to the smart clipboard card.
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       if (nav.module !== 'home') return;
@@ -125,130 +92,26 @@ export default function Home() {
     return () => window.removeEventListener('paste', onPaste);
   }, [nav.module]);
 
-  const readNow = async () => {
-    setReading(true);
+  const runTask = async (t: QuickTask) => {
+    if (t.module) return nav.go(t.module, t.tool, t.intent ?? {});
+    // LocalSend: launch the desktop app, or point phones to the LocalSend app.
+    if (!isTauri || isAndroid) {
+      toast.info('Open the LocalSend app on both devices; they find each other on the same Wi-Fi.', { label: 'Get LocalSend', run: () => void openExternal('https://localsend.org/download') });
+      return;
+    }
     try {
-      const r = await readSystemClipboard();
-      if (r.text) recordText(r.text, { detect: true });
-      else if (r.image) await recordImage(r.image, { detect: true });
-      else toast.info(`Nothing readable on the clipboard. Copy something, or press ${shortcut('V')} here.`);
-    } finally {
-      setReading(false);
+      await api.launchLocalSend();
+      toast.ok('LocalSend is open. Pick the device to send to.');
+    } catch (e) {
+      toast.error(`${errMsg(e).split('.')[0]}. Install it with: ${INSTALL.localsend[installOs(report?.os)]}`);
     }
   };
 
-  const hour = new Date().getHours();
-  const greeting = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const cards = CARDS.filter((c) => hasModule(c.id));
-
-  return (
-    <div className="flex-1 overflow-x-hidden overflow-y-auto">
-      <div className="mx-auto flex max-w-[1120px] flex-col gap-4 px-4 pt-5 pb-10 md:gap-5 md:px-8 md:pt-8">
-        <div className="animate-rise flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <div className="mb-1 text-[12.5px] text-subtle">{greeting}</div>
-            <h1 className="text-[22px] leading-tight font-semibold tracking-tight md:text-[28px]">
-              Drop, paste or search. <span className="brand-text">We pick the tool.</span>
-            </h1>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2 text-[11.5px] text-subtle">
-            <span className="flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-1">
-              <CloudOff className="size-3 text-ok" /> 100% offline
-            </span>
-            <span className="hidden items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-1 md:flex">
-              <span className="kbd">{kbdLabel('K')}</span> search · <span className="kbd">{kbdLabel('V')}</span> paste
-            </span>
-          </div>
-        </div>
-
-        <SmartClipboardBanner />
-
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-6">
-          <SmartDrop files={files} onFiles={setFiles} onRoute={route} onClear={() => setFiles(null)} android={android} link={link} setLink={setLink} onLink={openLink} onReadClipboard={() => void readNow()} reading={reading} />
-          {cards.map((c, i) => (
-            <ToolCard key={c.id} id={c.id} chips={c.chips} delay={60 + i * 45} />
-          ))}
-        </div>
-
-        {items.length > 0 && <RecentClips />}
-      </div>
-    </div>
-  );
-}
-
-function RecentClips() {
-  const { items } = useClipboardState();
-  const nav = useNav();
-  const recent = items.slice(0, 6);
-  return (
-    <div className="animate-rise card flex flex-col gap-2 p-3" style={{ animationDelay: '320ms' }}>
-      <div className="flex items-center justify-between px-1">
-        <span className="label">Recently copied</span>
-        <button type="button" onClick={() => nav.go('clipboard')} className="touch-exempt text-[11.5px] text-accent hover:underline">
-          View all
-        </button>
-      </div>
-      <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">
-        {recent.map((i) => (
-          <button
-            key={i.id}
-            type="button"
-            onClick={() => nav.go('clipboard')}
-            className="flex h-14 w-48 shrink-0 items-center gap-2 rounded-lg border border-line bg-panel-2 px-2.5 text-left hover:border-line-strong"
-          >
-            {i.preview ? <img src={i.preview} alt="" className="size-9 shrink-0 rounded object-cover" /> : i.kind === 'color' ? <span className="size-9 shrink-0 rounded border border-line" style={{ background: i.text }} /> : null}
-            <span className="min-w-0">
-              <span className="block truncate font-mono text-[11.5px]">{i.kind === 'image' ? `${i.width}×${i.height}` : i.text}</span>
-              <span className="block text-[10.5px] text-subtle">{i.kind === 'image' ? 'Image' : i.kind.toUpperCase()}</span>
-            </span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- dropzone
-
-function SmartDrop({
-  files,
-  onFiles,
-  onRoute,
-  onClear,
-  android,
-  link,
-  setLink,
-  onLink,
-  onReadClipboard,
-  reading,
-}: {
-  files: File[] | null;
-  onFiles: (f: File[]) => void;
-  onRoute: (a: RouteAction, group: File[]) => void;
-  onClear: () => void;
-  android: boolean;
-  link: string;
-  setLink: (v: string) => void;
-  onLink: (u: string) => void;
-  onReadClipboard: () => void;
-  reading: boolean;
-}) {
-  const [over, setOver] = useState(false);
-  const depth = useRef(0);
-  const input = useRef<HTMLInputElement>(null);
-  const spot = useSpotlight();
-
-  const groups = useMemo(() => {
-    if (!files) return [];
-    const m = new Map<Kind, File[]>();
-    for (const f of files) m.set(kindOf(f), [...(m.get(kindOf(f)) ?? []), f]);
-    return [...m.entries()].sort((x, y) => (x[0] === 'other' ? 1 : y[0] === 'other' ? -1 : y[1].length - x[1].length));
-  }, [files]);
-
   return (
     <div
-      {...spot}
+      className="relative flex-1 overflow-x-hidden overflow-y-auto"
       onDragEnter={(e) => {
+        if (!e.dataTransfer.types.includes('Files') && !e.dataTransfer.types.includes('text/uri-list')) return;
         e.preventDefault();
         depth.current++;
         setOver(true);
@@ -266,141 +129,60 @@ function SmartDrop({
         depth.current = 0;
         setOver(false);
         const dropped = Array.from(e.dataTransfer.files);
-        if (dropped.length) return onFiles(dropped);
-        const text = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
-        if (text && isUrl(text.split('\n')[0])) onLink(text.split('\n')[0]);
+        if (dropped.length) return setFiles(dropped);
+        const text = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain')).split('\n')[0];
+        if (text && isUrl(text)) recordText(text.trim(), { detect: true });
       }}
-      className={cx(
-        'spotlight animate-rise flex min-h-[260px] flex-col overflow-hidden rounded-2xl border bg-panel transition-[border-color,transform,background-color] duration-300 ease-[var(--ease-spring)] md:col-span-4 md:row-span-2 md:min-h-[320px]',
-        over ? 'dropzone-active scale-[1.012] border-transparent bg-accent/[0.04]' : 'border-line',
-      )}
     >
-      {!files ? (
-        <>
-          <button
-            type="button"
-            onClick={() => input.current?.click()}
-            className="group flex flex-1 flex-col items-center justify-center gap-3 px-8 pt-8 pb-4 text-center outline-none"
-          >
-            <div className="relative">
-              <div className={cx('absolute -inset-4 rounded-full bg-accent/20 blur-2xl transition-opacity duration-500', over ? 'opacity-100' : 'opacity-0 group-hover:opacity-60')} />
-              <div
-                className={cx(
-                  'relative flex size-16 items-center justify-center rounded-[20px] border border-line-strong bg-panel-2 shadow-[inset_0_1px_0_rgb(255_255_255/0.06)] transition-transform duration-500 ease-[var(--ease-spring)]',
-                  over ? '-translate-y-2 scale-110 rotate-3' : 'group-hover:-translate-y-1',
-                )}
+      <div className="mx-auto flex max-w-[960px] flex-col gap-6 px-4 pt-4 pb-10 md:gap-8 md:px-8 md:pt-8">
+        <QuickBar onPick={() => picker.current?.click()} />
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            const f = Array.from(e.target.files ?? []);
+            if (f.length) setFiles(f);
+            e.target.value = '';
+          }}
+        />
+
+        <SmartClipboardBanner />
+        {files && <RoutePanel files={files} onRoute={route} onClear={() => setFiles(null)} />}
+
+        <section className="flex flex-col gap-3" aria-labelledby="home-tasks">
+          <h2 id="home-tasks" className="text-[15px] font-semibold tracking-tight">
+            Quick tasks
+          </h2>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {TASKS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                data-testid={`task-${t.id}`}
+                onClick={() => void runTask(t)}
+                className="group flex min-h-[64px] items-center gap-3 rounded-xl border border-line bg-panel p-3 text-left shadow-[var(--shadow-card)] transition-[border-color,transform] duration-150 hover:border-line-strong active:scale-[0.99]"
               >
-                <Upload className={cx('size-6 transition-colors', over ? 'text-accent' : 'text-muted')} />
-              </div>
-            </div>
-            <div>
-              <div className="text-[16px] font-semibold tracking-tight">{over ? 'Let go, we will take it from here' : isAndroid ? 'Tap to pick a file' : 'Drop any file here'}</div>
-              <div className="mt-1 text-[12.5px] text-subtle">PDF · image · video · JSON · CSV · Markdown{isAndroid ? '' : `, or press ${shortcut('V')}`}</div>
-            </div>
-            <div className="flex flex-wrap justify-center gap-1.5 pt-1">
-              {(['pdf', 'image', 'video', 'json', 'doc'] as Kind[]).map((k) => (
-                <span key={k} className="rounded-md border border-line bg-panel-2 px-2 py-0.5 text-[10.5px] text-muted">
-                  {KIND_LABEL[k]}
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-panel-2 text-fg">{t.icon}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13.5px] leading-snug font-medium">{t.title}</span>
+                  <span className="line-clamp-2 block text-[12px] text-subtle">{t.hint}</span>
                 </span>
-              ))}
-            </div>
-          </button>
-          <div className="flex flex-col gap-2 border-t border-line px-3 py-3 sm:flex-row sm:items-center">
-            <form
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-panel-2 px-2.5"
-              onSubmit={(e) => {
-                e.preventDefault();
-                onLink(link);
-              }}
-            >
-              <Link2 className="size-4 shrink-0 text-subtle" />
-              <input
-                className="h-10 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-subtle max-md:text-[16px]"
-                placeholder={android ? 'Paste a link to make a QR…' : 'Paste a link for QR or download…'}
-                value={link}
-                onChange={(e) => setLink(e.target.value)}
-              />
-              {link.trim() && (
-                <button type="submit" className="animate-pop-in touch-exempt flex h-7 shrink-0 items-center gap-1 rounded-md bg-accent px-2.5 text-[12px] font-medium text-accent-ink">
-                  Go <ArrowRight className="size-3.5" />
-                </button>
-              )}
-            </form>
-            <Button size="lg" className="sm:h-[42px]" icon={<ClipboardPaste className="size-4" />} loading={reading} onClick={onReadClipboard}>
-              Paste from clipboard
-            </Button>
+                <ArrowRight className="size-4 shrink-0 text-subtle transition-transform group-hover:translate-x-0.5" />
+              </button>
+            ))}
           </div>
-          <input
-            ref={input}
-            type="file"
-            multiple
-            hidden
-            onChange={(e) => {
-              const f = Array.from(e.target.files ?? []);
-              if (f.length) onFiles(f);
-              e.target.value = '';
-            }}
-          />
-        </>
-      ) : (
-        <div className="animate-view-in flex flex-1 flex-col gap-4 p-5">
-          <div className="flex items-center gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-[15px] font-semibold tracking-tight">What should we do with {files.length === 1 ? 'it' : `these ${files.length} files`}?</div>
-              <div className="truncate text-[12px] text-subtle">
-                {files.length === 1 ? files[0].name : `${files.length} files`} · {formatBytes(files.reduce((n, f) => n + f.size, 0))}
-              </div>
-            </div>
-            <button type="button" onClick={onClear} title="Start over" className="flex size-7 items-center justify-center rounded-lg text-subtle hover:bg-ink/[0.06] hover:text-fg">
-              <X className="size-4" />
-            </button>
-          </div>
-          <div className="flex flex-col gap-4 overflow-y-auto">
-            {groups.map(([kind, group]) => {
-              const acts = actionsFor(kind, group.length);
-              return (
-                <div key={kind} className="flex flex-col gap-2">
-                  {groups.length > 1 && (
-                    <div className="label">
-                      {group.length} × {KIND_LABEL[kind]}
-                    </div>
-                  )}
-                  {acts.length === 0 ? (
-                    <div className="flex items-center gap-2 rounded-xl border border-dashed border-line px-3 py-3 text-[12px] text-subtle">
-                      <FileQuestion className="size-4" /> No tool understands {group.length === 1 ? group[0].name : 'these files'} yet.
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {acts.map((act, i) => {
-                        const off = act.desktopOnly && android;
-                        const Icon = moduleById(act.module).icon;
-                        return (
-                          <button
-                            key={act.id}
-                            type="button"
-                            disabled={off}
-                            autoFocus={i === 0 && kind === groups[0][0]}
-                            onClick={() => onRoute(act, group)}
-                            style={{ animationDelay: `${i * 40}ms` }}
-                            className={cx(
-                              'group animate-rise flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-all duration-200 disabled:opacity-40',
-                              i === 0 ? 'border-accent/50 bg-accent/[0.07] hover:bg-accent/[0.12]' : 'border-line bg-panel-2 hover:-translate-y-0.5 hover:border-line-strong',
-                            )}
-                          >
-                            <Icon className={cx('size-4 shrink-0', i === 0 ? 'text-accent' : 'text-muted')} />
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-[12.5px] font-medium">{act.label}</span>
-                              <span className="block truncate text-[11px] text-subtle">{off ? 'Desktop app only' : act.hint}</span>
-                            </span>
-                            <ArrowRight className="size-3.5 shrink-0 text-subtle transition-transform group-hover:translate-x-0.5" />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+        </section>
+
+        <RecentStrip />
+      </div>
+
+      {over && (
+        <div className="animate-fade-in pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-bg/80">
+          <div className="rounded-2xl border-2 border-dashed border-accent bg-panel px-8 py-6 text-center">
+            <div className="text-[15px] font-semibold">Drop to open</div>
+            <div className="text-[12.5px] text-subtle">We'll suggest what you can do with it</div>
           </div>
         </div>
       )}
@@ -408,52 +190,196 @@ function SmartDrop({
   );
 }
 
-// ------------------------------------------------------------------- cards
+/** Compact drop / paste bar: pick a file, paste a link, or press Ctrl+V. */
+function QuickBar({ onPick }: { onPick: () => void }) {
+  const toast = useToast();
+  const mobile = useIsMobile();
+  const [link, setLink] = useState('');
+  const [reading, setReading] = useState(false);
 
-function ToolCard({ id, chips, delay }: { id: ModuleId; chips: Chip[]; delay: number }) {
-  const nav = useNav();
-  const m = moduleById(id);
-  const Icon = m.icon;
-  const spot = useSpotlight();
+  const submit = () => {
+    const u = link.trim();
+    if (!u) return;
+    if (!isUrl(u)) return toast.error('Links start with http:// or https://');
+    recordText(u, { detect: true });
+    setLink('');
+  };
+
+  const paste = async () => {
+    setReading(true);
+    try {
+      const r = await readSystemClipboard();
+      if (r.text) recordText(r.text, { detect: true });
+      else if (r.image) await recordImage(r.image, { detect: true });
+      else toast.info(`Nothing to paste yet. Copy a link or a picture first${isAndroid ? '' : `, or press ${shortcut('V')}`}.`);
+    } finally {
+      setReading(false);
+    }
+  };
+
   return (
-    <div
-      {...spot}
-      role="button"
-      tabIndex={0}
-      data-testid={`card-${id}`}
-      onClick={() => nav.go(id)}
-      onKeyDown={(e) => e.key === 'Enter' && nav.go(id)}
-      style={{ animationDelay: `${delay}ms` } as CSSProperties}
-      className="spotlight group animate-rise flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-panel p-4 transition-[border-color,transform] duration-300 ease-[var(--ease-out-expo)] hover:-translate-y-0.5 hover:border-line-strong md:col-span-2"
-    >
-      <div className="flex items-start gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-accent/20 bg-accent/10 text-accent transition-transform duration-500 ease-[var(--ease-spring)] group-hover:-rotate-6">
-          <Icon className="size-[18px]" strokeWidth={1.8} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-[14px] font-semibold tracking-tight">
-            <span className="truncate">{m.label}</span>
-            {m.key && <span className="kbd hidden font-normal md:inline-flex">{kbdLabel(m.key)}</span>}
-          </div>
-          <div className="line-clamp-2 text-[12px] text-subtle">{m.blurb}</div>
-        </div>
-        <ArrowUpRight className="size-4 shrink-0 text-subtle opacity-0 transition-all duration-300 group-hover:opacity-100" />
-      </div>
-      <div className="mt-auto flex flex-wrap gap-1.5">
-        {chips.map((c) => (
-          <button
-            key={c.label}
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              nav.go(id, c.tool, c.intent ?? {});
-            }}
-            className="touch-exempt h-7 rounded-lg border border-line bg-panel-2 px-2 text-[11.5px] text-muted transition-colors hover:border-line-strong hover:text-fg max-md:h-9 max-md:px-3 max-md:text-[12.5px]"
-          >
-            {c.label}
+    <div data-testid="quick-bar" className="flex flex-col gap-2 rounded-2xl border border-line bg-panel p-2 shadow-[var(--shadow-card)] sm:flex-row sm:items-center">
+      <form
+        className="flex min-w-0 flex-1 items-center gap-2 px-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <Link2 className="size-4 shrink-0 text-subtle" />
+        <input
+          className="h-11 min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-subtle max-md:text-[16px]"
+          placeholder={mobile ? 'Paste a link, or choose a file' : 'Drop a file, paste a link, or press ' + shortcut('V')}
+          aria-label="Paste a link"
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+        />
+        {link.trim() && (
+          <button type="submit" className="animate-pop-in touch-exempt flex h-8 shrink-0 items-center gap-1 rounded-lg bg-accent px-3 text-[12.5px] font-medium text-accent-ink">
+            Go <ArrowRight className="size-3.5" />
           </button>
-        ))}
+        )}
+      </form>
+      <div className="grid grid-cols-2 gap-2 sm:flex">
+        <Button size="lg" icon={<Paperclip className="size-4" />} onClick={onPick}>
+          Choose file
+        </Button>
+        <Button size="lg" variant="primary" icon={<ClipboardPaste className="size-4" />} loading={reading} onClick={() => void paste()}>
+          Paste
+        </Button>
       </div>
     </div>
+  );
+}
+
+/** After a drop: what can be done with these files, best guess first. */
+function RoutePanel({ files, onRoute, onClear }: { files: File[]; onRoute: (a: RouteAction, group: File[]) => void; onClear: () => void }) {
+  const groups = useMemo(() => {
+    const m = new Map<Kind, File[]>();
+    for (const f of files) m.set(kindOf(f), [...(m.get(kindOf(f)) ?? []), f]);
+    return [...m.entries()].sort((x, y) => (x[0] === 'other' ? 1 : y[0] === 'other' ? -1 : y[1].length - x[1].length));
+  }, [files]);
+  return (
+    <div data-testid="route-panel" className="animate-reveal flex flex-col gap-4 rounded-2xl border border-line bg-panel p-4">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-[14px] font-semibold">What would you like to do?</div>
+          <div className="truncate text-[12px] text-subtle">
+            {files.length === 1 ? files[0].name : `${files.length} files`} · {formatBytes(files.reduce((n, f) => n + f.size, 0))}
+          </div>
+        </div>
+        <button type="button" onClick={onClear} aria-label="Cancel" className="flex size-8 items-center justify-center rounded-lg text-subtle hover:bg-ink/[0.06] hover:text-fg">
+          <X className="size-4" />
+        </button>
+      </div>
+      {groups.map(([kind, group]) => {
+        const acts = actionsFor(kind, group.length);
+        return (
+          <div key={kind} className="flex flex-col gap-2">
+            {groups.length > 1 && (
+              <div className="label">
+                {group.length} × {KIND_LABEL[kind]}
+              </div>
+            )}
+            {acts.length === 0 ? (
+              <div className="flex items-center gap-2 rounded-xl border border-dashed border-line px-3 py-3 text-[12px] text-subtle">
+                <FileQuestion className="size-4" /> None of the tools open {group.length === 1 ? group[0].name : 'these files'}.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {acts.map((act, i) => {
+                  const off = act.desktopOnly && isAndroid;
+                  const Icon = moduleById(act.module).icon;
+                  return (
+                    <button
+                      key={act.id}
+                      type="button"
+                      disabled={off}
+                      autoFocus={i === 0 && kind === groups[0][0]}
+                      onClick={() => onRoute(act, group)}
+                      className={cx(
+                        'group flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors disabled:opacity-40',
+                        i === 0 ? 'border-accent/50 bg-accent/[0.06] hover:bg-accent/[0.1]' : 'border-line bg-panel-2 hover:border-line-strong',
+                      )}
+                    >
+                      <Icon className={cx('size-4 shrink-0', i === 0 ? 'text-accent' : 'text-muted')} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-medium">{act.label}</span>
+                        <span className="block truncate text-[11.5px] text-subtle">{off ? 'Desktop app only' : act.hint}</span>
+                      </span>
+                      <ArrowRight className="size-3.5 shrink-0 text-subtle" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const ago = (t: number) => {
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  const d = Math.floor(s / 86400);
+  return d === 1 ? 'yesterday' : `${d} days ago`;
+};
+
+/** Files saved or downloaded recently: one tap reopens them. */
+function RecentStrip() {
+  const recent = useRecent();
+  const nav = useNav();
+  const toast = useToast();
+  const open = async (r: RecentItem) => {
+    const absolute = !!r.path && /^(\/|[a-zA-Z]:[\\/])/.test(r.path);
+    if (isTauri && !isAndroid && absolute) {
+      try {
+        await api.openPath(r.path!);
+        return;
+      } catch (e) {
+        toast.error(`Couldn't open it: ${errMsg(e)}. It may have been moved or deleted.`);
+        removeRecent(r.id);
+        return;
+      }
+    }
+    nav.go(r.module, r.tool, r.intent ?? {});
+  };
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="home-recent">
+      <h2 id="home-recent" className="text-[15px] font-semibold tracking-tight">
+        Recent
+      </h2>
+      {recent.length === 0 ? (
+        <p className="text-[12.5px] text-subtle">PDFs, clips and images you save will show up here so you can open them again.</p>
+      ) : (
+        <div data-testid="recent-strip" className="no-scrollbar -mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
+          {recent.slice(0, 12).map((r) => {
+            const Icon = moduleById(r.module).icon;
+            return (
+              <div key={r.id} className="group relative flex w-60 shrink-0 snap-start items-center gap-3 rounded-xl border border-line bg-panel p-2.5 pr-2">
+                <button type="button" onClick={() => void open(r)} className="flex min-w-0 flex-1 items-center gap-3 text-left" title={r.path ?? r.title}>
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-panel-2 text-muted">{KIND_ICON[r.kind]}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-medium">{r.title}</span>
+                    <span className="flex items-center gap-1 text-[11.5px] text-subtle">
+                      <Icon className="size-3" /> {ago(r.at)}
+                    </span>
+                  </span>
+                </button>
+                {isTauri && !isAndroid && r.path && (
+                  <button type="button" onClick={() => void revealPath(r.path!)} className="touch-exempt shrink-0 rounded-md px-1.5 py-1 text-[11.5px] text-subtle hover:bg-ink/[0.06] hover:text-fg">
+                    Show
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }

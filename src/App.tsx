@@ -1,9 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType } from 'react';
-import { BottomNav, MoreSheet, Sidebar, TopBar } from './components/Shell';
+import { BottomNav, MoreSheet, rememberModule, Sidebar, TopBar } from './components/Shell';
 import { CommandPalette } from './components/CommandPalette';
 import { ClipboardDrawer, useClipboardWatcher } from './components/Clipboard';
 import { Spinner, ToastProvider } from './components/ui';
-import { hasModule, MODULES, NavCtx, type Intent, type ModuleId, type NavApi } from './lib/nav';
+import { hasModule, isDevModule, MODULES, NavCtx, ViewCtx, type Intent, type ModuleId, type NavApi } from './lib/nav';
+import { getDevTools } from './lib/devmode';
+import { setActiveView } from './lib/recent';
 import { SystemProvider } from './lib/system';
 import { UpdatesProvider } from './lib/updates';
 import { useThemeSync } from './lib/theme';
@@ -20,6 +22,7 @@ const views: Record<ModuleId, ComponentType> = {
   ocr: lazy(() => import('./modules/ocr/OcrTool')),
   media: lazy(() => import('./modules/media/MediaStudio')),
   reel: lazy(() => import('./modules/reel/ReelVisualizer')),
+  transcript: lazy(() => import('./modules/transcript/TranscriptMaker')),
   dev: lazy(() => import('./modules/dev/DevKnife')),
   clipboard: lazy(() => import('./modules/clipboard/ClipboardModule')),
   whiteboard: lazy(() => import('./modules/whiteboard/Whiteboard')),
@@ -34,7 +37,7 @@ function initialModule(): ModuleId {
   const fromHash = location.hash.slice(1).split('/')[0];
   if (hasModule(fromHash)) return fromHash;
   const saved = localStorage.getItem('mk.module') ?? '';
-  return hasModule(saved) ? saved : 'home';
+  return hasModule(saved) && (getDevTools() || !isDevModule(saved)) ? saved : 'home';
 }
 
 function initialTools(): Record<ModuleId, string> {
@@ -65,6 +68,7 @@ export default function App() {
 
   const go = useCallback((m: ModuleId, tool?: string, data?: Intent) => {
     if (!hasModule(m)) return;
+    rememberModule(m);
     setModule(m);
     setMounted((s) => (s.has(m) ? s : new Set(s).add(m)));
     setMoreOpen(false);
@@ -73,6 +77,7 @@ export default function App() {
   }, []);
 
   useEffect(() => localStorage.setItem('mk.module', module), [module]);
+  useEffect(() => setActiveView(module, tools[module]), [module, tools]);
   useEffect(() => localStorage.setItem('mk.tools', JSON.stringify(tools)), [tools]);
   useEffect(() => localStorage.setItem('mk.sidebar', collapsed ? '1' : '0'), [collapsed]);
 
@@ -92,7 +97,7 @@ export default function App() {
         setClipOpen((o) => !o);
       } else if (!e.shiftKey && (/^[0-9]$/.test(k) || k === ',')) {
         const m = MODULES.find((x) => x.key === k);
-        if (m) {
+        if (m && (getDevTools() || !isDevModule(m.id))) {
           e.preventDefault();
           setPalette(false);
           go(m.id);
@@ -132,6 +137,7 @@ export default function App() {
         return (
           // display:none → block restarts the entrance animation on every switch.
           <div key={m.id} data-module={m.id} className="animate-view-in absolute inset-0 flex flex-col" hidden={module !== m.id}>
+            <ViewCtx.Provider value={m.id}>
             <Suspense
               fallback={
                 <div className="flex h-full items-center justify-center">
@@ -141,6 +147,7 @@ export default function App() {
             >
               <View />
             </Suspense>
+            </ViewCtx.Provider>
           </div>
         );
       })}

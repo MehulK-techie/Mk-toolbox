@@ -146,7 +146,7 @@ export default function CompressToSize() {
       <div className="flex min-w-0 flex-1 flex-col gap-4 p-4 md:overflow-y-auto md:p-6">
         {!src ? (
           <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 md:mt-6">
-            <Dropzone accept="image/*" multiple={false} onFiles={(f) => void load(f[0])} title="Drop a photo, signature or scan" subtitle={`or press ${shortcut('V')}. It never leaves this device`} icon={<Minimize2 className="size-4" />} />
+            <Dropzone accept="image/*" multiple={false} onFiles={(f) => void load(f[0])} title="Drop a photo, signature or scan" subtitle={`or press ${shortcut('V')} to paste`} icon={<Minimize2 className="size-4" />} />
             <Button
               className="self-center"
               icon={<ClipboardPaste className="size-3.5" />}

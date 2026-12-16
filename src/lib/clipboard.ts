@@ -191,6 +191,15 @@ export function recordText(text: string, opts: { detect?: boolean } = {}): ClipI
   return item;
 }
 
+/** A note typed by the user: saved pinned, even while clipboard tracking is paused. */
+export function addNote(text: string): ClipItem | null {
+  const t = text.trim().slice(0, MAX_TEXT);
+  if (!t) return null;
+  const item: ClipItem = { id: newId(), kind: detectKind(t), text: t, at: Date.now(), pinned: true };
+  set({ items: [item, ...state.items.filter((i) => i.text !== t)].slice(0, LIMIT) });
+  return item;
+}
+
 async function previewOf(blob: Blob): Promise<{ preview: string; width: number; height: number }> {
   const bmp = await createImageBitmap(blob);
   const scale = Math.min(1, 240 / Math.max(bmp.width, bmp.height));

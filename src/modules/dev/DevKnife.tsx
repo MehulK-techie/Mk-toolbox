@@ -40,11 +40,9 @@ export default function DevKnife() {
   return (
     <>
       <ToolHeader
-        title="Dev Knife"
+        title="Developer Utilities"
         description={
-          <>
-            {TABS.find((t) => t.value === tab)!.desc} <span className="text-subtle">Runs locally; nothing leaves this device.</span>
-          </>
+TABS.find((t) => t.value === tab)!.desc
         }
         tabs={<Segmented scroll value={tab} onChange={(v) => nav.go('dev', v)} options={TABS.map(({ value, label, icon }) => ({ value, label, icon }))} />}
       />

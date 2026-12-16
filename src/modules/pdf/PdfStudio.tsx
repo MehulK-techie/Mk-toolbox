@@ -10,8 +10,8 @@ const TABS = [
   { value: 'split', label: 'Split', icon: <Scissors className="size-3.5" /> },
   { value: 'compress', label: 'Compress', icon: <Minimize2 className="size-3.5" /> },
   { value: 'protect', label: 'Protect & Unlock', icon: <Lock className="size-3.5" /> },
-  { value: 'sign', label: 'Watermark, Sign & Redact', icon: <PenLine className="size-3.5" /> },
-  { value: 'markdown', label: 'MD/HTML → PDF', icon: <FileCode2 className="size-3.5" /> },
+  { value: 'sign', label: 'Sign & Stamp', icon: <PenLine className="size-3.5" /> },
+  { value: 'markdown', label: 'Document → PDF', icon: <FileCode2 className="size-3.5" /> },
 ] as const;
 
 type Tab = (typeof TABS)[number]['value'];
@@ -28,13 +28,13 @@ const PANES = [
 ];
 
 const DESCRIPTIONS: Record<Tab, string> = {
-  convert: 'Images ⇄ PDF with page controls, PDF → PNG/JPG/WebP, PDF → Text/Markdown with OCR fallback, metadata cleanup.',
-  merge: 'See every page as a thumbnail: drag across files, rotate, duplicate, delete blank pages, then export.',
-  split: 'Extract page ranges or split every page into its own file.',
-  compress: 'Re-encode embedded images to shrink files, optionally in grayscale.',
-  protect: 'Add AES-256 passwords, or remove them from PDFs you can open.',
-  sign: 'Watermarks, page numbers with header/footer, hand-drawn signatures and true blackout redaction.',
-  markdown: 'Turn Markdown or HTML into a clean, paginated PDF with real text and working links.',
+  convert: 'Turn photos into a PDF, or a PDF into images or text.',
+  merge: 'Combine PDFs and put pages in the right order. Rotate or remove the ones you don’t need.',
+  split: 'Pull out some pages, or break a PDF into smaller files.',
+  compress: 'Make a PDF small enough to upload or send.',
+  protect: 'Add a password, or remove one from a PDF you can open.',
+  sign: 'Add your signature, page numbers or a watermark, or black out private details.',
+  markdown: 'Turn a Markdown or HTML document into a clean PDF.',
 };
 
 export default function PdfStudio() {
@@ -43,11 +43,9 @@ export default function PdfStudio() {
   return (
     <>
       <ToolHeader
-        title="PDF Studio"
+        title="PDFs"
         description={
-          <>
-            {DESCRIPTIONS[tab]} <span className="text-subtle">100% local, no uploads.</span>
-          </>
+DESCRIPTIONS[tab]
         }
         tabs={<Segmented scroll options={TABS.map((t) => ({ ...t }))} value={tab} onChange={(v) => nav.go('pdf', v)} />}
       />

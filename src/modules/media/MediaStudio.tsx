@@ -3,6 +3,7 @@ import { Download, Scissors } from 'lucide-react';
 import { Segmented, ToolHeader } from '../../components/ui';
 import { LazyPanes } from '../../components/LazyPanes';
 import { useNav } from '../../lib/nav';
+import { isAndroid } from '../../lib/platform';
 
 const PANES = [
   { value: 'download' as const, Component: lazy(() => import('./MediaDownloader')) },
@@ -11,18 +12,18 @@ const PANES = [
 
 export default function MediaStudio() {
   const nav = useNav();
-  const tab = nav.tools.media === 'trim' ? 'trim' : 'download';
+  const tab = !isAndroid && nav.tools.media === 'trim' ? 'trim' : 'download';
   return (
     <>
       <ToolHeader
-        title="Media Studio"
+        title="Video Downloader"
         description={
           tab === 'download'
-            ? 'Paste a link: pick Best MP4, 1080p, 720p, MP3 320k or GIF, optionally clip it, and watch the queue.'
-            : 'Trim, compress, turn into a GIF or extract MP3 from local video and audio with ffmpeg.'
+            ? 'Save a Reel or video from a link, or just the part you need.'
+            : 'Trim, shrink, make a GIF or pull the audio out of a video on this computer.'
         }
         tabs={
-          <Segmented
+          !isAndroid && <Segmented
             value={tab}
             onChange={(v) => nav.go('media', v)}
             options={[

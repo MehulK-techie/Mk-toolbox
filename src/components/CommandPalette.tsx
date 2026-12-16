@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ClipboardList, CornerDownLeft, Search } from 'lucide-react';
-import { COMMANDS, fuzzyScore, moduleById, useNav, type PaletteCommand } from '../lib/nav';
+import { COMMANDS, fuzzyScore, isDevModule, moduleById, useNav, type PaletteCommand } from '../lib/nav';
+import { useDevTools } from '../lib/devmode';
 import { KIND_LABEL, useClipboardState, type ClipItem } from '../lib/clipboard';
 import { MOD } from '../lib/platform';
 import { recopy, timeAgo } from './Clipboard';
@@ -16,6 +17,7 @@ export function CommandPalette({ open, onClose, onOpenClipboard }: { open: boole
   const nav = useNav();
   const toast = useToast();
   const { items } = useClipboardState();
+  const dev = useDevTools();
   const [q, setQ] = useState('');
   const [hi, setHi] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -30,7 +32,7 @@ export function CommandPalette({ open, onClose, onOpenClipboard }: { open: boole
   }, [open]);
 
   const rows = useMemo<Row[]>(() => {
-    const cmds: Row[] = COMMANDS.map((c) => {
+    const cmds: Row[] = COMMANDS.filter((c) => dev || !isDevModule(c.module)).map((c) => {
       const mod = moduleById(c.module);
       const score = Math.max(fuzzyScore(q, c.label), fuzzyScore(q, `${c.keywords ?? ''} ${mod.label}`) - 25);
       return { kind: 'cmd' as const, cmd: c, score };
@@ -46,7 +48,7 @@ export function CommandPalette({ open, onClose, onOpenClipboard }: { open: boole
     const out = [...cmds.slice(0, needle ? 30 : 14), ...clips];
     if (!needle || 'clipboard history'.includes(needle)) out.push({ kind: 'open-clip', score: 0 });
     return out;
-  }, [q, items]);
+  }, [q, items, dev]);
 
   useEffect(() => setHi(0), [q]);
   useEffect(() => {

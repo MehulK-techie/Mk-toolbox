@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ClipboardPaste, ShieldCheck } from 'lucide-react';
+import { ClipboardPaste, NotebookPen, ShieldCheck } from 'lucide-react';
 import { Button, Switch, ToolHeader, useToast } from '../../components/ui';
 import { ClipboardHistory, SmartClipboardBanner } from '../../components/Clipboard';
-import { clipboardStore, readSystemClipboard, recordImage, recordText, useClipboardState } from '../../lib/clipboard';
+import { addNote, clipboardStore, readSystemClipboard, recordImage, recordText, useClipboardState } from '../../lib/clipboard';
+import { MOD } from '../../lib/platform';
 import { shortcut } from '../../lib/platform';
 
 export default function ClipboardModule() {
@@ -25,8 +26,8 @@ export default function ClipboardModule() {
   return (
     <>
       <ToolHeader
-        title="Clipboard"
-        description={`Everything you copy, searchable and one click away. Open it from anywhere with ${shortcut('V', 'shift')}.`}
+        title="Quick Notes"
+        description={`Write a quick note, or find something you copied earlier. Open it from anywhere with ${shortcut('V', 'shift')}.`}
         actions={
           <Button icon={<ClipboardPaste className="size-3.5" />} loading={busy} onClick={() => void grab()}>
             Read clipboard now
@@ -34,6 +35,7 @@ export default function ClipboardModule() {
         }
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-4 py-4 md:px-6">
+        <NoteComposer />
         <SmartClipboardBanner />
         <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
           <ClipboardHistory />
@@ -46,5 +48,47 @@ export default function ClipboardModule() {
         </div>
       </div>
     </>
+  );
+}
+
+function NoteComposer() {
+  const [text, setText] = useState('');
+  const toast = useToast();
+  const save = () => {
+    if (addNote(text)) {
+      setText('');
+      toast.ok('Note saved and pinned');
+    }
+  };
+  return (
+    <form
+      data-testid="note-composer"
+      className="mx-auto flex w-full max-w-3xl flex-col gap-2 rounded-xl border border-line bg-panel p-2 shadow-[var(--shadow-card)]"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <textarea
+        className="min-h-[64px] w-full resize-none bg-transparent px-2 py-1.5 text-[14px] leading-relaxed outline-none placeholder:text-subtle max-md:text-[16px]"
+        placeholder="Write a quick note…"
+        aria-label="New note"
+        value={text}
+        rows={2}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            save();
+          }
+        }}
+      />
+      <div className="flex items-center justify-between gap-2 px-1">
+        <span className="kbd">{MOD} Enter</span>
+        <Button type="submit" size="sm" variant="primary" icon={<NotebookPen className="size-3.5" />} disabled={!text.trim()}>
+          Save note
+        </Button>
+      </div>
+    </form>
   );
 }

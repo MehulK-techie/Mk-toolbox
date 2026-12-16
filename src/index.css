@@ -10,27 +10,33 @@
  * overrides the same variables on <html data-theme="light">, so every
  * Tailwind utility (bg-panel, text-muted, border-line, …) follows the theme.
  */
+/*
+ * Design tokens. Dark ("Graphite") is the default; the Daylight theme
+ * overrides the same variables on <html data-theme="light">, so every
+ * Tailwind utility (bg-panel, text-muted, border-line, …) follows the theme.
+ * Warm neutral surfaces, hairline borders, one calm indigo accent. No glows.
+ */
 @theme {
-  --color-bg: #0b0c0f;
-  --color-sunken: #0e0f13;
-  --color-panel: #12141a;
-  --color-panel-2: #1a1d26;
-  --color-panel-3: #222633;
-  --color-line: rgb(255 255 255 / 0.07);
-  --color-line-strong: rgb(255 255 255 / 0.13);
+  --color-bg: #111215;
+  --color-sunken: #0d0e11;
+  --color-panel: #181a1f;
+  --color-panel-2: #20232a;
+  --color-panel-3: #282b33;
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-line-strong: rgb(255 255 255 / 0.14);
   /* Overlay ink: white on dark, near-black on light (hover washes, wells). */
   --color-ink: #ffffff;
-  --color-fg: #eceef3;
-  --color-muted: #9aa0ae;
-  --color-subtle: #646b7b;
-  --color-accent: #818cf8;
-  --color-accent-strong: #6366f1;
+  --color-fg: #f3f4f6;
+  --color-muted: #9ca3af;
+  --color-subtle: #6b7280;
+  --color-accent: #6366f1;
+  --color-accent-strong: #575ae8;
   --color-accent-ink: #ffffff;
-  --color-amber: #f5b544;
-  --color-amber-strong: #f59e0b;
+  --color-amber: #e0a352;
+  --color-amber-strong: #d08b2c;
   /* Legacy name kept for the secondary accent used across tools. */
-  --color-coral: #f5b544;
-  --color-coral-strong: #f59e0b;
+  --color-coral: #e0a352;
+  --color-coral-strong: #d08b2c;
   --color-ok: #4ade80;
   --color-warn: #fbbf24;
   --color-err: #f87171;
@@ -39,8 +45,8 @@
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", ui-monospace, "SF Mono", Consolas, monospace;
 
   --radius-xl: 0.875rem;
-  --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.08), 0 16px 48px -12px rgb(0 0 0 / 0.8), 0 4px 12px rgb(0 0 0 / 0.4);
-  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.08), 0 16px 40px -12px rgb(0 0 0 / 0.6), 0 4px 12px rgb(0 0 0 / 0.3);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25);
 
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
@@ -105,28 +111,28 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --color-bg: #f6f7f9;
-  --color-sunken: #eef0f4;
+  --color-bg: #f8f9fb;
+  --color-sunken: #f1f2f5;
   --color-panel: #ffffff;
-  --color-panel-2: #f3f4f7;
-  --color-panel-3: #e8eaf0;
-  --color-line: rgb(15 18 30 / 0.09);
-  --color-line-strong: rgb(15 18 30 / 0.16);
-  --color-ink: #0f121e;
-  --color-fg: #10131a;
-  --color-muted: #4f5666;
-  --color-subtle: #7d8494;
+  --color-panel-2: #f3f4f6;
+  --color-panel-3: #e9ebef;
+  --color-line: rgb(17 18 21 / 0.08);
+  --color-line-strong: rgb(17 18 21 / 0.15);
+  --color-ink: #111215;
+  --color-fg: #111215;
+  --color-muted: #4b5563;
+  --color-subtle: #6b7280;
   --color-accent: #4f46e5;
   --color-accent-strong: #4338ca;
-  --color-amber: #c27c0e;
-  --color-amber-strong: #b45309;
-  --color-coral: #c27c0e;
-  --color-coral-strong: #b45309;
-  --color-ok: #16a34a;
-  --color-warn: #b7791f;
+  --color-amber: #b45309;
+  --color-amber-strong: #92400e;
+  --color-coral: #b45309;
+  --color-coral-strong: #92400e;
+  --color-ok: #15803d;
+  --color-warn: #a16207;
   --color-err: #dc2626;
-  --shadow-pop: 0 0 0 1px rgb(15 18 30 / 0.08), 0 16px 40px -12px rgb(15 18 30 / 0.25), 0 4px 12px rgb(15 18 30 / 0.08);
-  --shadow-card: 0 1px 2px rgb(15 18 30 / 0.06);
+  --shadow-pop: 0 0 0 1px rgb(17 18 21 / 0.06), 0 12px 32px -10px rgb(17 18 21 / 0.18), 0 2px 6px rgb(17 18 21 / 0.06);
+  --shadow-card: 0 1px 3px rgb(0 0 0 / 0.06);
 }
 
 @layer base {
@@ -189,14 +195,12 @@
 }
 
 @layer components {
+  /* Kept as plain, solid treatments: no gradient text or neon outlines. */
   .brand-gradient {
-    background-image: linear-gradient(120deg, var(--color-accent), var(--color-amber));
+    background-color: var(--color-fg);
   }
   .brand-text {
-    background-image: linear-gradient(100deg, var(--color-accent) 0%, color-mix(in oklab, var(--color-accent) 50%, var(--color-amber)) 55%, var(--color-amber) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: inherit;
   }
   .progress-sheen {
     background-image: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.28) 50%, transparent 100%);
@@ -204,25 +208,11 @@
     animation: var(--animate-shimmer);
   }
   .dropzone-active {
-    animation: var(--animate-glow);
+    border-style: solid !important;
+    border-color: var(--color-accent) !important;
   }
   .spotlight {
     position: relative;
-    isolation: isolate;
-  }
-  .spotlight::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 200ms ease;
-    background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklab, var(--color-accent) 10%, transparent), transparent 45%);
-    z-index: -1;
-  }
-  .spotlight:hover::before {
-    opacity: 1;
   }
   .card {
     @apply rounded-xl border border-line bg-panel;
@@ -232,7 +222,7 @@
     @apply h-8 w-full min-w-0 rounded-lg border border-line bg-panel-2 px-2.5 text-[13px] text-fg placeholder:text-subtle outline-none transition-colors;
   }
   .input:focus {
-    @apply border-accent/60 bg-panel-3;
+    @apply border-accent/60;
   }
   .textarea {
     @apply w-full min-w-0 resize-none rounded-lg border border-line bg-panel-2 p-3 font-mono text-[12.5px] leading-relaxed text-fg placeholder:text-subtle outline-none transition-colors;
@@ -241,10 +231,15 @@
     @apply border-accent/60;
   }
   .kbd {
-    @apply inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-line bg-panel-3 px-1 font-mono text-[10px] text-muted;
+    @apply inline-flex h-[18px] min-w-[18px] items-center justify-center rounded px-1 font-mono text-[10px] text-subtle;
+    background: color-mix(in oklab, var(--color-ink) 5%, transparent);
+  }
+  /* Keyboard hints mean nothing on touch screens. */
+  @media (hover: none) and (pointer: coarse) {
+    .kbd { display: none !important; }
   }
   .label {
-    @apply text-[11px] font-medium uppercase tracking-wider text-subtle;
+    @apply text-[11.5px] font-medium text-subtle;
   }
   .checker {
     background-color: var(--color-panel-2);
@@ -301,6 +296,7 @@
   }
   .mobile-touch [role="radiogroup"] { min-height: 44px; }
   .mobile-touch [role="radio"] { min-height: 40px; }
+  .mobile-touch .kbd { display: none !important; }
   /* No 300ms tap delay, no double-tap zoom on controls. */
   .mobile-touch button,
   .mobile-touch a,
@@ -342,7 +338,7 @@ input[type="range"].range::-webkit-slider-thumb {
   margin-top: -6px;
   border-radius: 999px;
   background: #fff;
-  box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-accent) 28%, transparent), 0 1px 3px rgb(0 0 0 / 0.5);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.15), 0 1px 3px rgb(0 0 0 / 0.35);
 }
 input[type="range"].range::-moz-range-track {
   height: 4px;
