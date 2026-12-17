@@ -23,6 +23,7 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Wand2,
   X,
 } from 'lucide-react';
 import { Badge, Button, CopyButton, cx, IconButton, Progress, Switch, useToast } from '../../components/ui';
@@ -35,7 +36,7 @@ import { addRecent } from '../../lib/recent';
 import { COOKIE_BROWSERS, cookieArgs, cookieLabel, setCookiePrefs, useCookiePrefs, type CookieSource } from '../../lib/mediaPrefs';
 import { isAndroid } from '../../lib/platform';
 import { ClipTrimmer, clock } from './ClipTrimmer';
-import { getAutoTranscribe, onDownloadDone, setAutoTranscribe, transcribeWhenDone } from '../../lib/transcripts';
+import { getAutoTranscribe, MEDIA_EXT, onDownloadDone, setAutoTranscribe, transcribeFiles, transcribeWhenDone } from '../../lib/transcripts';
 
 interface FormatInfo {
   id: string;
@@ -395,7 +396,7 @@ export default function MediaDownloader() {
           <div data-testid="media-preview" className="animate-fade-in flex flex-col gap-4 rounded-2xl border border-line bg-panel p-3 shadow-[var(--shadow-card)] sm:p-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:gap-4">
               <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-xl bg-black sm:w-56">
-                {info.thumbnail ? <img src={info.thumbnail} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : <Film className="absolute inset-0 m-auto size-6 text-subtle" />}
+                <Thumb src={info.thumbnail} iconClass="size-6" />
                 {info.duration != null && <span className="absolute right-1.5 bottom-1.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] text-white">{formatDuration(info.duration)}</span>}
               </div>
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -576,6 +577,11 @@ export default function MediaDownloader() {
                 onRetry={() => void start(q)}
                 onRemove={() => setQueue((qs) => qs.filter((x) => x.id !== q.id))}
                 onVisualize={(path) => nav.go('reel', 'visualize', { path, title: q.title ?? q.label, url: q.url })}
+                onTranscribe={(files) => {
+                  const n = transcribeFiles(files);
+                  if (!n) return toast.info('Nothing to transcribe: this download has no video or audio file');
+                  nav.go('transcript');
+                }}
                 onLogin={() => {
                   setUrl(q.url);
                   setInspectErr(`${LOGIN_PREFIX}${cleanError(q.message)}`);
@@ -646,6 +652,34 @@ function AndroidNotice() {
   );
 }
 
+/** Thumbnails proxied through Rust, keyed by the CDN URL (survives re-renders). */
+const thumbCache = new Map<string, string>();
+
+/**
+ * Preview image. Loaded without a Referer first (Instagram/Facebook CDNs
+ * reject hotlinks that carry one); if the CDN still refuses, the bytes are
+ * fetched by the Rust side and shown as a data: URL; else a film icon.
+ */
+function Thumb({ src, iconClass }: { src?: string | null; iconClass: string }) {
+  const [url, setUrl] = useState<string | null>(src ? (thumbCache.get(src) ?? src) : null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setUrl(src ? (thumbCache.get(src) ?? src) : null);
+    setFailed(false);
+  }, [src]);
+  const onError = () => {
+    if (!src || !isTauri || url !== src) return setFailed(true);
+    void invoke<string>('fetch_thumbnail', { url: src })
+      .then((data) => {
+        thumbCache.set(src, data);
+        setUrl(data);
+      })
+      .catch(() => setFailed(true));
+  };
+  if (!url || failed) return <Film className={cx('absolute inset-0 m-auto text-subtle', iconClass)} />;
+  return <img data-testid="thumb" src={url} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" loading="lazy" decoding="async" onError={onError} />;
+}
+
 function SiteBadge({ url }: { url: string }) {
   const site = siteOf(url);
   return (
@@ -656,10 +690,11 @@ function SiteBadge({ url }: { url: string }) {
   );
 }
 
-function QueueRow({ q, onRetry, onRemove, onVisualize, onLogin }: { q: QueueItem; onRetry: () => void; onRemove: () => void; onVisualize: (path: string) => void; onLogin: () => void }) {
+function QueueRow({ q, onRetry, onRemove, onVisualize, onTranscribe, onLogin }: { q: QueueItem; onRetry: () => void; onRemove: () => void; onVisualize: (path: string) => void; onTranscribe: (files: string[]) => void; onLogin: () => void }) {
   const toast = useToast();
   const { report } = useSystem();
   const video = q.filepath && VIDEO_FILE.test(q.filepath) ? q.filepath : null;
+  const media = [...(q.files ?? []), ...(q.filepath ? [q.filepath] : [])].filter((f) => MEDIA_EXT.test(f));
   const running = q.status === 'starting' || q.status === 'downloading' || q.status === 'processing';
   const pct = q.percent ?? 0;
   const sendLocal = async () => {
@@ -675,7 +710,7 @@ function QueueRow({ q, onRetry, onRemove, onVisualize, onLogin }: { q: QueueItem
     <div data-testid="queue-row" className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-3 sm:flex-row">
       <div className="flex min-w-0 flex-1 gap-3">
         <div className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-md bg-black sm:w-28">
-          {q.thumbnail ? <img src={q.thumbnail} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : <Film className="absolute inset-0 m-auto size-5 text-subtle" />}
+          <Thumb src={q.thumbnail} iconClass="size-5" />
         </div>
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
           <div className="flex items-center gap-2">
@@ -734,6 +769,11 @@ function QueueRow({ q, onRetry, onRemove, onVisualize, onLogin }: { q: QueueItem
             {video && (
               <Button size="sm" variant="ghost" icon={<Clapperboard className="size-3.5" />} onClick={() => onVisualize(video)}>
                 Play
+              </Button>
+            )}
+            {media.length > 0 && (
+              <Button size="sm" variant="ghost" data-testid="transcribe-download" icon={<Wand2 className="size-3.5" />} onClick={() => onTranscribe(media)}>
+                Transcribe
               </Button>
             )}
           </>

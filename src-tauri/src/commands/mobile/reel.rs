@@ -23,21 +23,3 @@ pub async fn reel_frames() -> Result<Vec<String>, String> {
 pub async fn extract_embedded_subs() -> Result<String, String> {
     Err(MSG.into())
 }
-
-#[tauri::command]
-pub async fn whisper_status() -> Result<serde_json::Value, String> {
-    Ok(serde_json::json!({
-        "engine": null, "binary": null, "needsModel": false, "models": [],
-        "availableModels": [], "modelsDir": "", "ffmpeg": false
-    }))
-}
-
-#[tauri::command]
-pub async fn whisper_download_model() -> Result<String, String> {
-    Err(MSG.into())
-}
-
-#[tauri::command]
-pub async fn transcribe_media() -> Result<(), String> {
-    Err(MSG.into())
-}

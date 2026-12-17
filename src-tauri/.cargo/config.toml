@@ -1,0 +1,6 @@
+# whisper.cpp (built by whisper-rs-sys) defaults to -march=native, which would
+# bake the build machine's CPU features (e.g. AVX-512) into release binaries.
+# Build for a portable baseline (SSE4.2/AVX/AVX2/FMA/F16C on x86-64) instead;
+# the app checks for those at runtime before loading the engine.
+[env]
+GGML_NATIVE = "OFF"

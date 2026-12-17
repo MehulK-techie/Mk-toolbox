@@ -26,6 +26,20 @@ against them.
 - To use a different FFmpeg (for example an LGPL-only build), delete the bundled `ffmpeg` next to the app. MK Toolbox then falls back to the `ffmpeg` on your `PATH`.
 - **macOS builds do not bundle FFmpeg.** The widely available static macOS builds are compiled with `--enable-nonfree` and may not be redistributed, so the macOS app uses the FFmpeg you install yourself (`brew install ffmpeg`).
 
+## Speech-to-text engine and models
+
+### whisper.cpp / ggml: MIT
+
+- Project: <https://github.com/ggml-org/whisper.cpp>, compiled into the desktop app through [`whisper-rs`](https://codeberg.org/tazz4843/whisper-rs) (Unlicense) and `whisper-rs-sys`.
+
+### Whisper model weights: MIT
+
+- OpenAI Whisper (<https://github.com/openai/whisper>), converted to GGML by the whisper.cpp project and downloaded on first use from <https://huggingface.co/ggerganov/whisper.cpp>. They are not shipped in the installers.
+
+### Silero VAD: MIT
+
+- <https://github.com/snakers4/silero-vad>, GGML conversion downloaded on first use from <https://huggingface.co/ggml-org/whisper-vad>.
+
 ## Libraries in the app
 
 | Component | License | Used for |

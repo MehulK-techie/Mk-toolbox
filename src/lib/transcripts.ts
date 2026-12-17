@@ -1,15 +1,20 @@
 // Transcript queue for the Transcript Maker. Module-level so the Downloader can
-// enqueue a finished download ("Auto-transcribe after download") even when the
-// Transcript Maker has never been opened. Files are transcribed one at a time
-// by the local Whisper engine (see transcribe_media in the Rust backend).
+// enqueue a finished download ("Auto-transcribe after download" or its
+// Transcribe button) even when the Transcript Maker has never been opened.
+// Files are transcribed one at a time by the built-in whisper.cpp engine
+// (transcribe_media in the Rust backend), which streams real progress and
+// segments while it works.
 import { useSyncExternalStore } from 'react';
 import { parseCaptions, type Cue } from './captions';
-import { baseName, fileToTempPath, invoke } from './tauri';
+import { baseName, fileToTempPath, invoke, onEvent } from './tauri';
 import { errMsg, uid } from './format';
+import { getEnginePrefs, refreshWhisper } from './whisper';
 
 export type Quality = 'fast' | 'accurate';
 export type Language = 'auto' | 'en' | 'hi';
 export type JobStatus = 'queued' | 'processing' | 'done' | 'error';
+/** What a processing job is doing right now (from `transcribe-progress`). */
+export type Stage = 'starting' | 'audio' | 'model' | 'loading' | 'transcribing';
 
 export interface TranscriptJob {
   id: string;
@@ -19,12 +24,26 @@ export interface TranscriptJob {
   file?: File;
   duration: number | null;
   status: JobStatus;
-  /** Wall-clock start of processing, for the elapsed / estimated progress. */
+  /** Wall-clock start of processing, for the elapsed time. */
   startedAt?: number;
   quality: Quality;
   language: Language;
   engine?: string;
+  /** "Metal GPU", "CPU" … */
+  device?: string;
+  /** Detected (or chosen) language code of the finished transcript. */
+  detected?: string;
+  stage?: Stage;
+  /** 0–100 for the current stage, when known. */
+  percent?: number | null;
+  /** Model download on first use. */
+  model?: string;
+  downloaded?: number;
+  total?: number | null;
+  /** Finished (or, while processing, live) segments. */
   cues: Cue[];
+  /** Seconds of processing (finished jobs). */
+  took?: number;
   error?: string;
 }
 
@@ -103,11 +122,76 @@ export function clearFinished() {
   emit();
 }
 export function retryJob(id: string) {
-  patch(id, { status: 'queued', error: undefined, quality: prefs.quality, language: prefs.language });
+  patch(id, { status: 'queued', error: undefined, cues: [], quality: prefs.quality, language: prefs.language });
   void pump();
 }
 export function cancelJob(id: string) {
+  const j = jobs.find((x) => x.id === id);
+  if (j?.status === 'queued') return patch(id, { status: 'error', error: 'Cancelled' });
   void invoke('cancel_job', { id: `${id}-stt` });
+}
+
+// ------------------------------------------- live progress from Rust
+
+interface ProgressEv {
+  id: string;
+  stage: Stage;
+  percent: number | null;
+  downloaded: number | null;
+  total: number | null;
+  model: string | null;
+  device: string | null;
+}
+interface SegmentEv {
+  id: string;
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
+const jobOf = (rustId: string) => rustId.replace(/-stt$/, '');
+let listening = false;
+function listen() {
+  if (listening) return;
+  listening = true;
+  void onEvent<ProgressEv>('transcribe-progress', (e) => {
+    const id = jobOf(e.id);
+    const j = jobs.find((x) => x.id === id);
+    if (!j || j.status !== 'processing') return;
+    patch(id, {
+      stage: e.stage,
+      percent: e.percent,
+      ...(e.stage === 'model' ? { model: e.model ?? undefined, downloaded: e.downloaded ?? 0, total: e.total } : {}),
+      ...(e.device ? { device: e.device } : {}),
+    });
+  });
+  void onEvent<SegmentEv>('transcribe-segment', (e) => {
+    const id = jobOf(e.id);
+    const j = jobs.find((x) => x.id === id);
+    if (!j || j.status !== 'processing') return;
+    patch(id, { cues: [...j.cues, { start: e.startMs / 1000, end: e.endMs / 1000, text: e.text }] });
+  });
+}
+
+interface TranscriptResult {
+  engine: string;
+  device: string | null;
+  model: string | null;
+  language: string | null;
+  srt: string;
+  segments: { startMs: number; endMs: number; text: string }[];
+  elapsedMs: number;
+}
+
+/** Run one transcription through the Rust engine (Transcript Maker and Reel Visualizer). */
+export async function transcribe(rustId: string, path: string, quality: Quality, language: Language) {
+  listen();
+  const prefs = getEnginePrefs();
+  const res = await invoke<TranscriptResult>('transcribe_media', {
+    req: { id: rustId, path, model: null, quality, language: language === 'auto' ? null : language, engine: prefs.engine, gpu: prefs.gpu },
+  });
+  const cues: Cue[] = res.segments.length ? res.segments.map((s) => ({ start: s.startMs / 1000, end: Math.max(s.endMs, s.startMs) / 1000, text: s.text })) : parseCaptions(res.srt);
+  return { ...res, cues };
 }
 
 async function pump() {
@@ -116,7 +200,7 @@ async function pump() {
   try {
     for (let next = jobs.find((j) => j.status === 'queued'); next; next = jobs.find((j) => j.status === 'queued')) {
       const j = next;
-      patch(j.id, { status: 'processing', startedAt: Date.now() });
+      patch(j.id, { status: 'processing', startedAt: Date.now(), stage: 'starting', percent: null, cues: [], device: undefined, model: undefined });
       try {
         let path = j.path;
         if (!path && j.file) {
@@ -125,19 +209,18 @@ async function pump() {
           void probe(j.id, path);
         }
         if (!path) throw new Error('No file to transcribe');
-        const res = await invoke<{ engine: string; srt: string }>('transcribe_media', {
-          req: { id: `${j.id}-stt`, path, model: null, quality: j.quality, language: j.language === 'auto' ? null : j.language },
-        });
-        const cues = parseCaptions(res.srt);
-        if (!cues.length) throw new Error('No speech was found in this file');
-        patch(j.id, { status: 'done', cues, engine: res.engine, file: undefined });
+        const res = await transcribe(`${j.id}-stt`, path, j.quality, j.language);
+        if (!res.cues.length) throw new Error('No speech was found in this file');
+        patch(j.id, { status: 'done', cues: res.cues, engine: res.engine, device: res.device ?? undefined, detected: res.language ?? undefined, took: res.elapsedMs / 1000, file: undefined, stage: undefined });
       } catch (e) {
         const m = errMsg(e);
-        patch(j.id, { status: 'error', error: m === 'Cancelled' ? 'Cancelled' : m });
+        patch(j.id, { status: 'error', error: m === 'Cancelled' ? 'Cancelled' : m, stage: undefined });
       }
     }
   } finally {
     running = false;
+    // A model may have been downloaded on first use: refresh the manager.
+    void refreshWhisper();
   }
 }
 
@@ -160,7 +243,12 @@ const autoIds = new Set<string>();
 export const transcribeWhenDone = (downloadId: string) => autoIds.add(downloadId);
 export function onDownloadDone(downloadId: string, files: string[]): number {
   if (!autoIds.delete(downloadId)) return 0;
-  const media = files.filter((f) => MEDIA_EXT.test(f));
+  return transcribeFiles(files);
+}
+
+/** Queue downloaded media files (Downloader's Transcribe button / auto-transcribe). */
+export function transcribeFiles(files: string[]): number {
+  const media = [...new Set(files)].filter((f) => MEDIA_EXT.test(f));
   if (media.length) enqueue(media.map((path) => ({ path })));
   return media.length;
 }

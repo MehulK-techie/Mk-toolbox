@@ -1,6 +1,6 @@
 mod commands;
 
-use commands::{api, ffmpeg, jobs::Jobs, media, ocr, reel, store, system};
+use commands::{api, ffmpeg, jobs::Jobs, media, ocr, reel, store, system, transcribe, whisper_models};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -41,9 +41,12 @@ pub fn run() {
             reel::reel_collect,
             reel::reel_frames,
             reel::extract_embedded_subs,
-            reel::whisper_status,
-            reel::whisper_download_model,
-            reel::transcribe_media,
+            media::fetch_thumbnail,
+            transcribe::whisper_status,
+            transcribe::transcribe_media,
+            whisper_models::whisper_download_model,
+            whisper_models::whisper_delete_model,
+            whisper_models::whisper_select_model,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MK Toolbox");
