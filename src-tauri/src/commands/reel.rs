@@ -13,23 +13,26 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::Value;
 
+use tauri::State;
+
+use super::ffmpeg::LOCAL_ONLY;
+use super::guard::Grants;
 use super::proc::{command, resolve_binary};
 
-/// Every file this module reads or writes lives under `$TEMP/mk-toolbox`
-/// (also the asset-protocol scope the player streams from).
+/// Every file this module writes lives in the app's private work folder.
 fn cache_root() -> PathBuf {
-    std::env::temp_dir().join("mk-toolbox")
+    super::files::work_root()
 }
 
-fn safe_id(id: &str) -> Result<String, String> {
-    let ok = !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    ok.then(|| id.to_string()).ok_or_else(|| "Invalid id".to_string())
+fn safe_id(id: &str) -> Result<&str, String> {
+    if super::jobs::valid_id(id) { Ok(id) } else { Err("Invalid id".into()) }
 }
 
 fn inside_cache(path: &Path) -> bool {
-    let root = cache_root();
-    let root = root.canonicalize().unwrap_or(root);
-    path.canonicalize().map(|p| p.starts_with(&root)).unwrap_or(false)
+    match (dunce::canonicalize(cache_root()), dunce::canonicalize(path)) {
+        (Ok(root), Ok(p)) => p.starts_with(root.join("reels")),
+        _ => false,
+    }
 }
 
 fn ffmpeg() -> Result<PathBuf, String> {
@@ -135,22 +138,24 @@ pub async fn reel_collect(dir: String) -> Result<ReelAssets, String> {
 
 /// Grab one small JPEG per timestamp (fast input seeking) for the storyboard strip.
 #[tauri::command]
-pub async fn reel_frames(id: String, path: String, times: Vec<f64>) -> Result<Vec<String>, String> {
+pub async fn reel_frames(grants: State<'_, Grants>, id: String, path: String, times: Vec<f64>) -> Result<Vec<String>, String> {
     let bin = ffmpeg()?;
-    if !Path::new(&path).is_file() {
-        return Err("Video file not found".into());
-    }
+    let path = grants.file(&path)?;
     let dir = cache_root().join("frames").join(safe_id(&id)?);
     let _ = tokio::fs::remove_dir_all(&dir).await;
     tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
     let mut out = Vec::new();
-    for (i, t) in times.iter().take(48).enumerate() {
+    for (i, t) in times.iter().filter(|t| t.is_finite()).take(48).enumerate() {
         let t = t.max(0.0);
         let file = dir.join(format!("f{i:02}.jpg"));
         let res = tokio::time::timeout(
             Duration::from_secs(20),
             command(&bin)
-                .args(["-hide_banner", "-loglevel", "error", "-ss", &format!("{t:.2}"), "-i", &path, "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "5", "-y"])
+                .args(["-hide_banner", "-loglevel", "error", "-ss", &format!("{t:.2}")])
+                .args(LOCAL_ONLY)
+                .arg("-i")
+                .arg(&path)
+                .args(["-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "5", "-y"])
                 .arg(&file)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -169,12 +174,17 @@ pub async fn reel_frames(id: String, path: String, times: Vec<f64>) -> Result<Ve
 
 /// First subtitle stream of a local file (e.g. an .mkv with captions) as WebVTT.
 #[tauri::command]
-pub async fn extract_embedded_subs(path: String) -> Result<String, String> {
+pub async fn extract_embedded_subs(grants: State<'_, Grants>, path: String) -> Result<String, String> {
     let bin = ffmpeg()?;
+    let path = grants.file(&path)?;
     let out = tokio::time::timeout(
         Duration::from_secs(60),
         command(&bin)
-            .args(["-hide_banner", "-loglevel", "error", "-i", &path, "-map", "0:s:0", "-f", "webvtt", "-"])
+            .args(["-hide_banner", "-loglevel", "error"])
+            .args(LOCAL_ONLY)
+            .arg("-i")
+            .arg(&path)
+            .args(["-map", "0:s:0", "-f", "webvtt", "-"])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .output(),

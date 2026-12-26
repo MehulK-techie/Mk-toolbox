@@ -67,12 +67,14 @@ pub fn resolve_binary(name: &str) -> Option<PathBuf> {
     if let Some(p) = sidecar(name) {
         return Some(p);
     }
-    if let Ok(path) = which::which(name) {
-        return Some(path);
+    // Absolute PATH entries only: "." or an empty entry would run whatever
+    // happens to lie in the current folder.
+    let path = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).filter(|d| d.is_absolute()).collect::<Vec<_>>()).unwrap_or_default();
+    if let Some(p) = std::env::join_paths(path).ok().and_then(|p| which::which_in_global(name, Some(p)).ok()?.next()) {
+        return Some(p);
     }
     let extra = std::env::join_paths(extra_search_dirs()).ok()?;
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    which::which_in(name, Some(extra), cwd).ok()
+    which::which_in_global(name, Some(extra)).ok()?.next()
 }
 
 /// Build a command that never flashes a console window on Windows, gets
@@ -97,12 +99,14 @@ pub fn command<S: AsRef<OsStr>>(program: S) -> Command {
     cmd
 }
 
-/// Kill a process together with all of its children.
+/// Stop a process together with all of its children: ask first, so tools can
+/// remove their own temp files, then force it. Returns once it is gone.
 pub async fn kill_tree(child: &mut tokio::process::Child) {
-    if let Some(pid) = child.id() {
+    let pid = child.id();
+    if let Some(pid) = pid {
         #[cfg(target_os = "windows")]
         {
-            let _ = command("taskkill")
+            let _ = command(system32("taskkill.exe"))
                 .args(["/PID", &pid.to_string(), "/T", "/F"])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -111,15 +115,39 @@ pub async fn kill_tree(child: &mut tokio::process::Child) {
         }
         #[cfg(unix)]
         {
-            let _ = Command::new("kill")
-                .args(["-TERM", "--", &format!("-{pid}")])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .await;
+            signal_group(pid, libc::SIGTERM);
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await;
+            // The leader may be gone while a grandchild (yt-dlp's ffmpeg) lingers.
+            signal_group(pid, libc::SIGKILL);
         }
     }
     let _ = child.kill().await;
+}
+
+/// Every child gets its own process group (see `command`), named by its pid.
+#[cfg(unix)]
+fn signal_group(pid: u32, signal: i32) {
+    if let Ok(pid) = i32::try_from(pid) {
+        if pid > 1 {
+            // SAFETY: plain syscall with no memory arguments; the group id was
+            // created by our own spawn, and an already-empty group just returns ESRCH.
+            unsafe { libc::killpg(pid, signal) };
+        }
+    }
+}
+
+/// Run a short helper process with a hard time limit.
+pub async fn output_within(mut cmd: Command, secs: u64, what: &str) -> Result<std::process::Output, String> {
+    tokio::time::timeout(std::time::Duration::from_secs(secs), cmd.output())
+        .await
+        .map_err(|_| format!("{what} did not answer within {secs} seconds"))?
+        .map_err(|e| format!("Could not run {what}: {e}"))
+}
+
+/// Full path of a Windows system tool, so a file with the same name elsewhere can't stand in.
+#[cfg(target_os = "windows")]
+fn system32(exe: &str) -> PathBuf {
+    PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("System32").join(exe)
 }
 
 /// Strip ANSI escape sequences that some tools emit even when piped.
@@ -152,4 +180,47 @@ pub fn tail_lines(lines: &[String], n: usize) -> String {
         .map(|s| s.as_str())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A shell that starts a grandchild ignoring SIGTERM: both must be gone.
+    #[tokio::test]
+    async fn cancel_leaves_no_orphans() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("pid");
+        let script = format!("sh -c 'trap \"\" TERM; echo $$ > {}; while :; do sleep 0.1; done' & wait", pidfile.display());
+        let mut child = command("sh").args(["-c", &script]).spawn().unwrap();
+        for _ in 0..100 {
+            if std::fs::read_to_string(&pidfile).is_ok_and(|s| !s.trim().is_empty()) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let grandchild: i32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
+        kill_tree(&mut child).await;
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        // Gone, or a zombie waiting for init to reap it.
+        let state = std::fs::read_to_string(format!("/proc/{grandchild}/stat")).unwrap_or_default();
+        assert!(state.is_empty() || state.contains(") Z "), "still running: {state}");
+    }
+
+    #[tokio::test]
+    async fn arguments_are_never_interpreted() {
+        let dir = tempfile::tempdir().unwrap();
+        for evil in ["; touch pwned", "$(touch pwned)", "`touch pwned`", "& touch pwned", "| touch pwned", "\n touch pwned"] {
+            let out = command("printf").args(["%s", evil]).current_dir(dir.path()).stdout(Stdio::piped()).output().await.unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout), evil);
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn helpers_time_out() {
+        let mut c = command("sleep");
+        c.arg("30");
+        assert!(output_within(c, 1, "sleep").await.unwrap_err().contains("1 seconds"));
+    }
 }

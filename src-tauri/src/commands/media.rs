@@ -6,13 +6,18 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use tokio_util::sync::CancellationToken;
 
+use super::atomic::{self, Mode};
+use super::ffmpeg::LOCAL_ONLY;
+use super::files::JOB_DIR_PREFIX;
+use super::guard::{unique_path, Grants};
 use super::jobs::Jobs;
-use super::proc::{command, kill_tree, resolve_binary, strip_ansi, tail_lines};
+use super::net;
+use super::proc::{command, kill_tree, output_within, resolve_binary, strip_ansi, tail_lines};
 
 const PROGRESS_PREFIX: &str = "MKPROG|";
 const FILE_PREFIX: &str = "MKFILE|";
@@ -22,6 +27,13 @@ fn yt_dlp() -> Result<std::path::PathBuf, String> {
     resolve_binary("yt-dlp").ok_or_else(|| {
         "yt-dlp was not found. Install it (Fedora: sudo dnf install yt-dlp, Windows: winget install yt-dlp.yt-dlp) and retry.".to_string()
     })
+}
+
+/// A web address yt-dlp may be given (always passed after `--`).
+fn media_url(raw: &str) -> Result<String, String> {
+    let url = reqwest::Url::parse(raw.trim()).ok().filter(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some()).ok_or("Paste a full link that starts with https://")?;
+    net::check_url(&url, true)?; // cloud metadata addresses are never media
+    Ok(url.to_string())
 }
 
 // ---------------------------------------------------------------- inspect
@@ -75,24 +87,13 @@ fn best_thumbnail(v: &Value) -> Option<String> {
 
 /// Run `yt-dlp -J` and return a compact summary (the raw JSON can be MBs).
 #[tauri::command]
-pub async fn inspect_url(url: String, cookies_browser: Option<String>, cookies_file: Option<String>) -> Result<MediaInfo, String> {
-    let url = url.trim().to_string();
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Err("Please paste a full http(s) URL".into());
-    }
+pub async fn inspect_url(grants: State<'_, Grants>, url: String, cookies_browser: Option<String>, cookies_file: Option<String>) -> Result<MediaInfo, String> {
+    let url = media_url(&url)?;
     let bin = yt_dlp()?;
-    let cookies = cookie_args(cookies_browser.as_deref(), cookies_file.as_deref())?;
-    let fut = command(&bin)
-        .args(["-J", "--no-warnings", "--flat-playlist"])
-        .args(&cookies)
-        .args(["--", &url])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output();
-    let out = tokio::time::timeout(Duration::from_secs(90), fut)
-        .await
-        .map_err(|_| "yt-dlp timed out while inspecting the URL".to_string())?
-        .map_err(|e| format!("Failed to run yt-dlp: {e}"))?;
+    let cookies = cookie_args(&grants, cookies_browser.as_deref(), cookies_file.as_deref())?;
+    let mut cmd = command(&bin);
+    cmd.args(["-J", "--no-warnings", "--flat-playlist", "--socket-timeout", "20"]).args(&cookies).args(["--", &url]).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let out = output_within(cmd, 90, "yt-dlp").await?;
     if !out.status.success() {
         let err = strip_ansi(&String::from_utf8_lossy(&out.stderr));
         let lines: Vec<String> = err.lines().map(str::to_string).collect();
@@ -228,12 +229,10 @@ fn friendly_error(msg: String) -> String {
 }
 
 /// `--cookies-from-browser` / `--cookies` arguments, validated.
-fn cookie_args(browser: Option<&str>, file: Option<&str>) -> Result<Vec<String>, String> {
+fn cookie_args(grants: &Grants, browser: Option<&str>, file: Option<&str>) -> Result<Vec<String>, String> {
     if let Some(path) = file.map(str::trim).filter(|f| !f.is_empty()) {
-        if !std::path::Path::new(path).is_file() {
-            return Err("The cookies.txt file was not found. Import it again in Settings → Downloader login.".into());
-        }
-        return Ok(vec!["--cookies".into(), path.to_string()]);
+        let path = grants.file(path).map_err(|_| "MK Toolbox can't read the cookies.txt file. Import it again in Settings, Downloader login.".to_string())?;
+        return Ok(vec!["--cookies".into(), path.to_string_lossy().into_owned()]);
     }
     if let Some(browser) = browser.map(str::trim).filter(|b| !b.is_empty()) {
         let browser = browser.to_ascii_lowercase();
@@ -488,9 +487,9 @@ async fn run_ytdlp(app: &AppHandle, bin: &std::path::Path, args: &[String], toke
 
 /// Codecs of the first video and audio stream, from `ffmpeg -i` (no ffprobe needed).
 async fn stream_codecs(ff: &std::path::Path, path: &std::path::Path) -> (Option<String>, Option<String>) {
-    let Ok(out) = command(ff).arg("-hide_banner").arg("-i").arg(path).stdout(Stdio::null()).stderr(Stdio::piped()).output().await else {
-        return (None, None);
-    };
+    let mut cmd = command(ff);
+    cmd.arg("-hide_banner").args(LOCAL_ONLY).arg("-i").arg(path).stdout(Stdio::null()).stderr(Stdio::piped());
+    let Ok(out) = output_within(cmd, 60, "ffmpeg").await else { return (None, None) };
     let text = String::from_utf8_lossy(&out.stderr);
     let codec_after = |line: &str, tag: &str| line.split(tag).nth(1).and_then(|r| r.split([',', ' ']).find(|w| !w.is_empty())).map(str::to_string);
     let mut v = None;
@@ -560,7 +559,9 @@ async fn ensure_h264_mp4(ff: &std::path::Path, path: &std::path::Path, token: &C
     }
     let target = path.with_extension("mp4");
     let tmp = path.with_extension("h264.tmp.mp4");
-    let mut args = os(&["-hide_banner", "-nostdin", "-y", "-i"]);
+    let mut args = os(&["-hide_banner", "-nostdin", "-y"]);
+    args.extend(os(&LOCAL_ONLY));
+    args.push("-i".into());
     args.push(path.as_os_str().to_owned());
     args.extend(os(&["-map", "0:v:0", "-map", "0:a:0?", "-c:v"]));
     if v_ok {
@@ -574,9 +575,9 @@ async fn ensure_h264_mp4(ff: &std::path::Path, path: &std::path::Path, token: &C
     args.push(tmp.as_os_str().to_owned());
     match run_ffmpeg(ff, &args, token).await {
         Ok(true) => {
+            // Only replace the download itself, never a neighbour with the same name.
             let _ = tokio::fs::remove_file(path).await;
-            tokio::fs::rename(&tmp, &target).await.map_err(|e| format!("Could not save the converted file: {e}"))?;
-            Ok(target)
+            atomic::move_into_place(&tmp, &target, Mode::KeepBoth).map_err(|e| format!("Could not save the converted file: {e}"))
         }
         Ok(false) => {
             let _ = tokio::fs::remove_file(&tmp).await;
@@ -607,8 +608,11 @@ async fn cut_with_ffmpeg(ff: &std::path::Path, input: &std::path::Path, out_dir:
         _ => ("mp4", &["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]),
     };
     let out = out_dir.join(format!("{stem} [clip {label}].{out_ext}"));
+    let out = unique_path(&out);
     // Fast input seek, then an output duration: unambiguous across ffmpeg versions.
-    let mut args = os(&["-hide_banner", "-nostdin", "-y", "-ss"]);
+    let mut args = os(&["-hide_banner", "-nostdin", "-y"]);
+    args.extend(os(&LOCAL_ONLY));
+    args.push("-ss".into());
     args.push(format!("{:.3}", range.0).into());
     args.push("-i".into());
     args.push(input.as_os_str().to_owned());
@@ -627,15 +631,10 @@ async fn cut_with_ffmpeg(ff: &std::path::Path, input: &std::path::Path, out_dir:
 /// Start a download in the background. Progress arrives as
 /// `download-progress` events; the call returns as soon as yt-dlp starts.
 #[tauri::command]
-pub async fn start_download(app: AppHandle, jobs: State<'_, Jobs>, req: DownloadRequest) -> Result<(), String> {
+pub async fn start_download(app: AppHandle, jobs: State<'_, Jobs>, grants: State<'_, Grants>, req: DownloadRequest) -> Result<(), String> {
     let bin = yt_dlp()?;
-    let url = req.url.trim().to_string();
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Err("Please paste a full http(s) URL".into());
-    }
-    tokio::fs::create_dir_all(&req.output_dir)
-        .await
-        .map_err(|e| format!("Cannot create output folder: {e}"))?;
+    let url = media_url(&req.url)?;
+    let out_dir = grants.dir_or_create(&req.output_dir)?;
     let range = section_range(req.section_start.as_deref(), req.section_end.as_deref())?;
 
     let mut base: Vec<String> = vec![
@@ -644,6 +643,14 @@ pub async fn start_download(app: AppHandle, jobs: State<'_, Jobs>, req: Download
         "--progress".into(),
         "--windows-filenames".into(),
         "--no-mtime".into(),
+        "--socket-timeout".into(),
+        "30".into(),
+        "--retries".into(),
+        "8".into(),
+        "--fragment-retries".into(),
+        "8".into(),
+        "--retry-sleep".into(),
+        "exp=1:20".into(),
         "--progress-template".into(),
         format!(
             "download:{PROGRESS_PREFIX}%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(info.title)s"
@@ -667,7 +674,7 @@ pub async fn start_download(app: AppHandle, jobs: State<'_, Jobs>, req: Download
     if req.preset != "subs" && req.preset != "reel" {
         base.push("--embed-metadata".into());
     }
-    base.extend(cookie_args(req.cookies_browser.as_deref(), req.cookies_file.as_deref())?);
+    base.extend(cookie_args(&grants, req.cookies_browser.as_deref(), req.cookies_file.as_deref())?);
     let ff = resolve_binary("ffmpeg");
     if let Some(ff) = &ff {
         base.push("--ffmpeg-location".into());
@@ -675,48 +682,51 @@ pub async fn start_download(app: AppHandle, jobs: State<'_, Jobs>, req: Download
     }
     base.extend(preset_args(&req)?);
 
+    let job = jobs.register(&req.id)?;
+    let id = req.id.clone();
+    let is_subs = req.preset == "subs";
+    let is_reel = req.preset == "reel";
+    let is_video = VIDEO_PRESETS.contains(&req.preset.as_str());
+
+    // Everything happens in a hidden folder on the same disk. Finished files
+    // are moved out at the end, so cancelling or failing leaves nothing behind
+    // and an existing file is never overwritten.
+    let scratch = ScratchDir(out_dir.join(format!("{JOB_DIR_PREFIX}{id}")));
+    std::fs::create_dir_all(&scratch.0).map_err(|e| format!("Can't write to the download folder: {e}. Choose another folder."))?;
+
     let first_args = {
         let mut a = base.clone();
-        a.extend(["-P".into(), req.output_dir.clone()]);
+        a.extend(["-P".into(), scratch.0.to_string_lossy().into_owned()]);
         if let Some(r) = range {
             a.extend(["--download-sections".into(), section_arg(r), "--force-keyframes-at-cuts".into()]);
         }
         a.extend(["--".into(), url.clone()]);
         a
     };
-
-    let token = jobs.register(&req.id)?;
-    let id = req.id.clone();
-    let is_subs = req.preset == "subs";
-    let is_video = VIDEO_PRESETS.contains(&req.preset.as_str());
-    let out_dir = std::path::PathBuf::from(&req.output_dir);
-    let started_at = std::time::SystemTime::now();
     let _ = app.emit("download-progress", DownloadProgress { id: id.clone(), status: "starting", ..Default::default() });
 
     tauri::async_runtime::spawn(async move {
+        let token = job.token.clone();
         let mut state = DownloadProgress { id: id.clone(), status: "downloading", ..Default::default() };
         let mut end = run_ytdlp(&app, &bin, &first_args, &token, &mut state).await;
 
         // Clip fallback: some sites/streams can't be cut by --download-sections.
-        // Download the whole file to a scratch folder and cut it with ffmpeg.
+        // Download the whole file and cut it with ffmpeg.
         if let (RunEnd::Failed(first_err), Some(r), Some(ffp)) = (&end, range, ff.as_ref()) {
-            let scratch = out_dir.join(format!(".mk-clip-{}", id.replace(|c: char| !c.is_ascii_alphanumeric(), "")));
-            let _ = tokio::fs::create_dir_all(&scratch).await;
+            let full_dir = scratch.0.join("full");
             state = DownloadProgress { id: id.clone(), status: "downloading", message: Some("Clip download failed, fetching the full video to cut it locally".into()), ..Default::default() };
             let _ = app.emit("download-progress", state.clone());
             let mut a = base.clone();
-            a.extend(["-P".into(), scratch.to_string_lossy().into_owned(), "--".into(), url.clone()]);
+            a.extend(["-P".into(), full_dir.to_string_lossy().into_owned(), "--".into(), url.clone()]);
             end = match run_ytdlp(&app, &bin, &a, &token, &mut state).await {
                 RunEnd::Done => match state.filepath.clone() {
                     Some(full) => {
                         state.status = "processing";
                         state.message = Some("Cutting the clip with ffmpeg".into());
                         let _ = app.emit("download-progress", state.clone());
-                        match cut_with_ffmpeg(ffp, std::path::Path::new(&full), &out_dir, r, &token).await {
+                        match cut_with_ffmpeg(ffp, std::path::Path::new(&full), &scratch.0, r, &token).await {
                             Ok(p) => {
-                                let p = p.to_string_lossy().into_owned();
-                                state.filepath = Some(p.clone());
-                                state.files = vec![p];
+                                state.files = vec![p.to_string_lossy().into_owned()];
                                 RunEnd::Done
                             }
                             Err(e) if e == "Cancelled" => RunEnd::Cancelled,
@@ -728,7 +738,7 @@ pub async fn start_download(app: AppHandle, jobs: State<'_, Jobs>, req: Download
                 RunEnd::Failed(_) => RunEnd::Failed(first_err.clone()),
                 RunEnd::Cancelled => RunEnd::Cancelled,
             };
-            let _ = tokio::fs::remove_dir_all(&scratch).await;
+            let _ = tokio::fs::remove_dir_all(&full_dir).await;
         }
 
         // Every video preset ends as MP4 (H.264 + AAC).
@@ -746,20 +756,42 @@ pub async fn start_download(app: AppHandle, jobs: State<'_, Jobs>, req: Download
                 let _ = app.emit("download-progress", state.clone());
                 match ensure_h264_mp4(ffp, &p, &token).await {
                     Ok(out) => converted.push(out.to_string_lossy().into_owned()),
-                    Err(e) if e == "Cancelled" => {
-                        end = RunEnd::Cancelled;
-                        break;
-                    }
                     Err(e) => {
-                        end = RunEnd::Failed(e);
+                        end = if e == "Cancelled" { RunEnd::Cancelled } else { RunEnd::Failed(e) };
                         break;
                     }
                 }
             }
             if matches!(end, RunEnd::Done) {
-                state.filepath = converted.last().cloned().or(state.filepath.take());
                 state.files = converted;
             }
+        }
+
+        if matches!(end, RunEnd::Done) && is_subs {
+            state.files = write_transcripts(&scratch.0);
+            if state.files.is_empty() {
+                end = RunEnd::Failed("No English or Hindi subtitles are available for this video".into());
+            }
+        }
+
+        // Move the results out. After a cancelled or failed playlist, the
+        // videos that did finish are kept.
+        let done: Vec<std::path::PathBuf> = match end {
+            RunEnd::Done if is_reel => all_files(&scratch.0),
+            _ => state.files.iter().map(std::path::PathBuf::from).filter(|p| p.is_file()).collect(),
+        };
+        let mode = if is_reel { Mode::Replace } else { Mode::KeepBoth };
+        let mut saved = Vec::new();
+        for from in &done {
+            match deliver(&scratch.0, from, &out_dir, mode) {
+                Ok(to) => saved.push(to.to_string_lossy().into_owned()),
+                Err(e) => end = RunEnd::Failed(format!("Could not save to the download folder: {e}")),
+            }
+        }
+        state.filepath = saved.iter().find(|f| !f.ends_with(".json")).cloned();
+        state.files = saved;
+        if matches!(end, RunEnd::Done) && state.files.is_empty() {
+            end = RunEnd::Failed("The site returned nothing to save. Try another quality.".into());
         }
 
         match end {
@@ -768,6 +800,7 @@ pub async fn start_download(app: AppHandle, jobs: State<'_, Jobs>, req: Download
                 state.message = Some("Cancelled".into());
             }
             RunEnd::Failed(msg) => {
+                super::diag::error("download", &msg);
                 state.status = "error";
                 state.message = Some(friendly_error(msg));
             }
@@ -775,67 +808,90 @@ pub async fn start_download(app: AppHandle, jobs: State<'_, Jobs>, req: Download
                 state.status = "done";
                 state.percent = Some(100.0);
                 state.message = None;
-                if is_subs {
-                    let made = write_transcripts(&out_dir, started_at).await;
-                    if made.is_empty() {
-                        state.status = "error";
-                        state.message = Some("No English/Hindi subtitles are available for this video".into());
-                    } else {
-                        state.filepath = made.first().cloned();
-                        state.files = made;
-                    }
-                }
             }
         }
-        app.state::<Jobs>().finish(&id);
+        drop(scratch);
+        drop(job);
         let _ = app.emit("download-progress", state);
     });
 
     Ok(())
 }
 
-/// Cancel a running download or ffmpeg job.
-/// Thumbnail bytes as a `data:` URL, for preview images whose CDN refuses
-/// hotlinking from the webview (Instagram, Facebook, TikTok …). Only http(s)
-/// images up to 4 MB are fetched.
+/// Job folder that disappears with the job, however it ends.
+struct ScratchDir(std::path::PathBuf);
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Every finished file below `dir` (yt-dlp's partial files are skipped).
+fn all_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let (Ok(t), name) = (e.file_type(), e.file_name().to_string_lossy().into_owned()) else { continue };
+            if t.is_dir() {
+                todo.push(e.path());
+            } else if t.is_file() && !name.ends_with(".part") && !name.ends_with(".ytdl") && !name.contains(".temp.") {
+                out.push(e.path());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Move one finished file to the same relative place below `out` (playlists have a subfolder).
+fn deliver(scratch: &std::path::Path, from: &std::path::Path, out: &std::path::Path, mode: Mode) -> Result<std::path::PathBuf, String> {
+    let real = dunce::canonicalize(from).map_err(|e| e.to_string())?;
+    let root = dunce::canonicalize(scratch).map_err(|e| e.to_string())?;
+    let rel = real.strip_prefix(&root).map_err(|_| "unexpected output location".to_string())?;
+    let to = out.join(rel);
+    if let Some(p) = to.parent() {
+        std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
+        // A link in the download folder must not lead the file elsewhere.
+        if !dunce::canonicalize(p).map_err(|e| e.to_string())?.starts_with(out) {
+            return Err("the target folder is a link to another place".into());
+        }
+    }
+    atomic::move_into_place(&real, &to, mode).map_err(|e| e.to_string())
+}
+
+/// Preview image as a `data:` URL. The webview itself has no network access,
+/// so remote pages can't be contacted by injected markup.
 #[tauri::command]
 pub async fn fetch_thumbnail(url: String) -> Result<String, String> {
     use base64::Engine as _;
-    if !(url.starts_with("https://") || url.starts_with("http://")) || url.len() > 4096 {
-        return Err("Not a thumbnail URL".into());
-    }
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(20))
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36")
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client.get(&url).header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8").send().await.map_err(|e| e.to_string())?;
+    const MAX: usize = 4 * 1024 * 1024;
+    let url = reqwest::Url::parse(&url).map_err(|_| "Not a thumbnail URL".to_string())?;
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(reqwest::header::ACCEPT, reqwest::header::HeaderValue::from_static("image/avif,image/webp,image/png,image/jpeg;q=0.9"));
+    let resp = net::send(net::Call {
+        method: reqwest::Method::GET,
+        url,
+        headers,
+        body: None,
+        timeout: Duration::from_secs(20),
+        follow_redirects: true,
+        allow_private: false,
+        user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+    })
+    .await?;
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status()));
     }
-    let mime = resp
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .map(|v| v.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
-        .unwrap_or_default();
-    if !mime.starts_with("image/") {
+    let mime = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(|v| v.split(';').next().unwrap_or("").trim().to_ascii_lowercase()).unwrap_or_default();
+    if !["image/jpeg", "image/png", "image/webp", "image/avif", "image/gif"].contains(&mime.as_str()) {
         return Err("Not an image".into());
     }
-    if resp.content_length().is_some_and(|n| n > 4 * 1024 * 1024) {
-        return Err("Thumbnail too large".into());
-    }
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
-    if bytes.len() > 4 * 1024 * 1024 {
+    let (bytes, truncated) = net::read_capped(resp, MAX).await?;
+    if truncated {
         return Err("Thumbnail too large".into());
     }
     Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
-}
-
-#[tauri::command]
-pub fn cancel_job(jobs: State<'_, Jobs>, id: String) -> bool {
-    jobs.cancel(&id)
 }
 
 /// Turn SRT cues into readable text: drop indices/timings/tags and the
@@ -866,37 +922,15 @@ pub fn srt_to_text(srt: &str) -> String {
     out.join("\n")
 }
 
-/// Find .srt files written by this run (output folder + one level of
-/// playlist subfolders) and save a .txt transcript beside each.
-async fn write_transcripts(dir: &std::path::Path, since: std::time::SystemTime) -> Vec<String> {
-    let since = since - Duration::from_secs(2);
-    let mut dirs_to_scan = vec![dir.to_path_buf()];
+/// Save a .txt transcript beside every .srt file of this job.
+fn write_transcripts(dir: &std::path::Path) -> Vec<String> {
     let mut made = Vec::new();
-    let mut i = 0;
-    while i < dirs_to_scan.len() {
-        let current = dirs_to_scan[i].clone();
-        i += 1;
-        let Ok(mut rd) = tokio::fs::read_dir(&current).await else { continue };
-        while let Ok(Some(entry)) = rd.next_entry().await {
-            let path = entry.path();
-            let Ok(meta) = entry.metadata().await else { continue };
-            if meta.is_dir() {
-                if current == dir {
-                    dirs_to_scan.push(path);
-                }
-                continue;
-            }
-            let fresh = meta.modified().map(|m| m >= since).unwrap_or(false);
-            if !fresh || path.extension().and_then(|e| e.to_str()) != Some("srt") {
-                continue;
-            }
-            if let Ok(srt) = tokio::fs::read_to_string(&path).await {
-                let txt = path.with_extension("txt");
-                if tokio::fs::write(&txt, srt_to_text(&srt)).await.is_ok() {
-                    made.push(path.to_string_lossy().into_owned());
-                    made.push(txt.to_string_lossy().into_owned());
-                }
-            }
+    for path in all_files(dir).into_iter().filter(|p| p.extension().and_then(|e| e.to_str()) == Some("srt")) {
+        let Ok(srt) = std::fs::read(&path) else { continue };
+        made.push(path.to_string_lossy().into_owned());
+        let txt = path.with_extension("txt");
+        if std::fs::write(&txt, srt_to_text(&String::from_utf8_lossy(&srt))).is_ok() {
+            made.push(txt.to_string_lossy().into_owned());
         }
     }
     made
@@ -904,7 +938,7 @@ async fn write_transcripts(dir: &std::path::Path, since: std::time::SystemTime) 
 
 #[cfg(test)]
 mod tests {
-    use super::{cookie_args, friendly_error, h264_selector, section_arg, section_range, srt_to_text};
+    use super::*;
 
     #[test]
     fn clip_ranges() {
@@ -934,8 +968,6 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn ffmpeg_pipeline() {
-        use super::{cut_with_ffmpeg, ensure_h264_mp4, stream_codecs};
-        use tokio_util::sync::CancellationToken;
         let dir = std::path::PathBuf::from(std::env::var("MK_TEST_MEDIA").expect("MK_TEST_MEDIA"));
         let ff = crate::commands::proc::resolve_binary("ffmpeg").expect("ffmpeg");
         let token = CancellationToken::new();
@@ -955,7 +987,7 @@ mod tests {
         let cut = cut_with_ffmpeg(&ff, &ok, &work, (15.0, Some(35.0)), &token).await.unwrap();
         assert!(cut.file_name().unwrap().to_string_lossy().contains("[clip 00m15s-00m35s]"));
         assert_eq!(stream_codecs(&ff, &cut).await, (Some("h264".into()), Some("aac".into())));
-        let probe = crate::commands::ffmpeg::probe_media(cut.to_string_lossy().into_owned()).await.unwrap();
+        let probe = crate::commands::ffmpeg::probe_file(&cut).await.unwrap();
         let d = probe_duration(&probe);
         assert!((d - 20.0).abs() < 0.5, "clip lasts {d}s");
     }
@@ -966,10 +998,39 @@ mod tests {
 
     #[test]
     fn cookie_sources() {
-        assert_eq!(cookie_args(Some("Chrome"), None).unwrap(), vec!["--cookies-from-browser", "chrome"]);
-        assert!(cookie_args(Some("netscape; rm"), None).is_err());
-        assert!(cookie_args(None, Some("/definitely/missing/cookies.txt")).is_err());
-        assert!(cookie_args(None, None).unwrap().is_empty());
+        let g = Grants::default();
+        assert_eq!(cookie_args(&g, Some("Chrome"), None).unwrap(), vec!["--cookies-from-browser", "chrome"]);
+        assert!(cookie_args(&g, Some("netscape; rm"), None).is_err());
+        assert!(cookie_args(&g, Some("chrome:/etc"), None).is_err());
+        assert!(cookie_args(&g, None, Some("/etc/passwd")).is_err(), "not picked by the person");
+        assert!(cookie_args(&g, None, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_web_links_reach_ytdlp() {
+        assert!(media_url("https://www.youtube.com/watch?v=x").is_ok());
+        for bad in ["--exec=calc", "file:///etc/passwd", "javascript:alert(1)", "-o/tmp/x", "", "http://169.254.169.254/latest", "https:// --exec calc"] {
+            assert!(media_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn results_are_delivered_without_overwriting() {
+        let t = tempfile::tempdir().unwrap();
+        let out = dunce::canonicalize(t.path()).unwrap();
+        std::fs::write(out.join("Clip [x].mp4"), "old").unwrap();
+        let scratch = ScratchDir(out.join(".mk-job-1"));
+        std::fs::create_dir_all(scratch.0.join("List")).unwrap();
+        std::fs::write(scratch.0.join("Clip [x].mp4"), "new").unwrap();
+        std::fs::write(scratch.0.join("List/001.mp4"), "one").unwrap();
+        std::fs::write(scratch.0.join("List/002.mp4.part"), "half").unwrap();
+        let files = all_files(&scratch.0);
+        assert_eq!(files.len(), 2);
+        let to: Vec<_> = files.iter().map(|f| deliver(&scratch.0, f, &out, Mode::KeepBoth).unwrap()).collect();
+        assert_eq!(to, [out.join("Clip [x] (2).mp4"), out.join("List/001.mp4")]);
+        assert_eq!(std::fs::read_to_string(out.join("Clip [x].mp4")).unwrap(), "old");
+        drop(scratch);
+        assert!(!out.join(".mk-job-1").exists(), "nothing is left behind");
     }
 
     #[test]
