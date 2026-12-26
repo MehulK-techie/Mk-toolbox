@@ -82,6 +82,13 @@ fn backup_in(dir: &Path, settings: Option<&str>) -> Result<Option<PathBuf>, Stri
     std::fs::create_dir_all(&dest).map_err(|e| format!("Could not create the backup folder: {e}"))?;
     for f in &files {
         let to = dest.join(f.file_name().unwrap_or_default());
+        if f.file_name().is_some_and(|n| n == API_HISTORY) {
+            // A backup must not keep credentials alive either.
+            if let Some(clean) = std::fs::read(f).ok().and_then(|raw| scrub_api_history(&raw)) {
+                atomic::write(&to, &clean, Mode::Replace).map_err(|e| format!("Could not back up {}: {e}", f.display()))?;
+                continue;
+            }
+        }
         std::fs::copy(f, &to).map_err(|e| format!("Could not back up {}: {e}", f.display()))?;
         // Trust nothing: the copy must have the same size before we go on.
         if std::fs::metadata(f).map(|m| m.len()).ok() != std::fs::metadata(&to).map(|m| m.len()).ok() {
@@ -93,6 +100,75 @@ fn backup_in(dir: &Path, settings: Option<&str>) -> Result<Option<PathBuf>, Stri
     }
     prune(&dir.join(BACKUPS));
     Ok(Some(dest))
+}
+
+const API_HISTORY: &str = "api-history.json";
+
+/// Older versions saved API Tester tokens and passwords in plain text. Returns
+/// the history without them, or `None` if there is nothing to remove.
+fn scrub_api_history(raw: &[u8]) -> Option<Vec<u8>> {
+    use serde_json::Value;
+    fn sensitive(name: &str) -> bool {
+        let n = name.trim().to_ascii_lowercase();
+        ["key", "sig", "code"].contains(&n.as_str()) || ["auth", "cookie", "token", "secret", "passw", "passphrase", "pwd", "api-key", "api_key", "apikey", "access-key", "access_key", "accesskey", "private-key", "private_key", "privatekey", "session", "credential", "signature"].iter().any(|k| n.contains(k))
+    }
+    fn blank(v: &mut Value) {
+        match v {
+            Value::Object(m) => m.iter_mut().for_each(|(k, x)| if sensitive(k) { *x = Value::String(String::new()) } else { blank(x) }),
+            Value::Array(a) => a.iter_mut().for_each(blank),
+            _ => {}
+        }
+    }
+    fn query(q: &str) -> String {
+        q.split('&').map(|kv| match kv.split_once('=') {
+            Some((k, _)) if sensitive(k) => format!("{k}="),
+            _ => kv.to_string(),
+        }).collect::<Vec<_>>().join("&")
+    }
+    let before: Value = serde_json::from_slice(raw).ok()?;
+    let mut doc = before.clone();
+    for req in doc.as_array_mut()?.iter_mut().filter_map(|item| item.get_mut("req")?.as_object_mut()) {
+        for k in ["token", "pass"] {
+            if req.contains_key(k) {
+                req.insert(k.into(), Value::String(String::new()));
+            }
+        }
+        for list in ["headers", "params"] {
+            for row in req.get_mut(list).and_then(Value::as_array_mut).into_iter().flatten() {
+                if row["key"].as_str().is_some_and(sensitive) {
+                    row["value"] = Value::String(String::new());
+                }
+            }
+        }
+        if let Some(url) = req.get("url").and_then(Value::as_str) {
+            let (base, q) = url.split('#').next().unwrap_or("").split_once('?').map_or((url, None), |(b, q)| (b, Some(q)));
+            let mut clean = base.to_string();
+            if let Ok(mut u) = reqwest::Url::parse(base) {
+                if !u.username().is_empty() || u.password().is_some() {
+                    let _ = u.set_username("");
+                    let _ = u.set_password(None);
+                    clean = u.to_string();
+                }
+            }
+            if let Some(q) = q {
+                clean = format!("{clean}?{}", query(q));
+            }
+            req.insert("url".into(), Value::String(clean));
+        }
+        if let Some(body) = req.get("body").and_then(Value::as_str) {
+            let clean = match serde_json::from_str::<Value>(body) {
+                Ok(mut v) => {
+                    let was = v.clone();
+                    blank(&mut v);
+                    if v == was { body.to_string() } else { serde_json::to_string_pretty(&v).unwrap_or_default() }
+                }
+                Err(_) if req.get("bodyKind").and_then(Value::as_str) == Some("form") => query(body),
+                Err(_) => diag::redact(body),
+            };
+            req.insert("body".into(), Value::String(clean));
+        }
+    }
+    if doc == before { None } else { serde_json::to_vec_pretty(&doc).ok() }
 }
 
 /// Keep the newest few backups (names sort by time).
@@ -122,6 +198,11 @@ fn migrate_in(dir: &Path, settings: Option<&str>) -> Result<Migration, String> {
     }
     // No backup, no migration: an error here leaves everything as it was.
     let backup = backup_in(dir, settings)?;
+    let history = dir.join(API_HISTORY);
+    if let Some(clean) = std::fs::read(&history).ok().and_then(|raw| scrub_api_history(&raw)) {
+        atomic::write(&history, &clean, Mode::Replace).map_err(|e| format!("Could not remove saved credentials: {e}"))?;
+        diag::info("store", "removed credentials saved by an older version from the API history");
+    }
     let json = serde_json::to_vec(&Schema { version: SCHEMA }).map_err(|e| e.to_string())?;
     atomic::write(&dir.join(SCHEMA_FILE), &json, Mode::Replace).map_err(|e| e.to_string())?;
     diag::info("store", &format!("data layout {from} -> {SCHEMA}, backup: {}", backup.is_some()));
@@ -201,6 +282,21 @@ mod tests {
         assert!(b.join("ui-settings.json").exists());
         assert_eq!(std::fs::read_to_string(d.join("canvas.excalidraw")).unwrap(), "my drawing", "originals untouched");
         assert!(migrate_in(d, None).unwrap().backup.is_none(), "second start does nothing");
+    }
+
+    #[test]
+    fn migration_removes_saved_credentials_everywhere() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join(API_HISTORY);
+        std::fs::write(&file, r#"[{"id":"1","req":{"method":"POST","url":"https://me:S3CRET@api.test/v1?page=2&api_key=S3CRET","token":"S3CRET","user":"me","pass":"S3CRET",
+            "headers":[{"key":"X-Auth-Token","value":"S3CRET"},{"key":"Accept","value":"text/html"}],"params":[{"key":"api_key","value":"S3CRET"}],
+            "bodyKind":"json","body":"{\"name\":\"kept\",\"nested\":{\"password\":\"S3CRET\"}}"}},{"id":"2","req":{"url":"https://api.test/","bodyKind":"form","body":"a=1&client_secret=S3CRET"}}]"#).unwrap();
+        let backup = migrate_in(t.path(), None).unwrap().backup.unwrap();
+        for f in [file, Path::new(&backup).join(API_HISTORY)] {
+            let s = std::fs::read_to_string(&f).unwrap();
+            assert!(!s.contains("S3CRET"), "{s}");
+            assert!(s.contains("kept") && s.contains("text/html") && s.contains("page=2") && s.contains("a=1"), "{s}");
+        }
     }
 
     #[test]
