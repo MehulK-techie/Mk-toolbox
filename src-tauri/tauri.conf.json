@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MK Toolbox",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "identifier": "dev.mk.toolbox",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -16,39 +16,35 @@
         "label": "main",
         "title": "MK Toolbox",
         "width": 1280,
-        "height": 820,
-        "minWidth": 960,
-        "minHeight": 620,
+        "height": 800,
+        "minWidth": 760,
+        "minHeight": 560,
         "center": true,
         "dragDropEnabled": false,
-        "backgroundColor": "#09090B",
+        "backgroundColor": "#0B0D12",
         "theme": "Dark"
       }
     ],
     "security": {
       "csp": {
-        "default-src": "'self' customprotocol: asset:",
-        "script-src": "'self' 'wasm-unsafe-eval' blob:",
-        "worker-src": "'self' blob:",
+        "default-src": "'self'",
+        "script-src": "'self' 'wasm-unsafe-eval'",
+        "worker-src": "'self'",
         "connect-src": "'self' ipc: http://ipc.localhost blob: data: https://api.github.com",
-        "img-src": "'self' asset: http://asset.localhost blob: data: https:",
+        "img-src": "'self' asset: http://asset.localhost blob: data:",
         "style-src": "'self' 'unsafe-inline'",
         "font-src": "'self' data:",
-        "media-src": "'self' blob: asset: http://asset.localhost"
+        "media-src": "'self' blob: asset: http://asset.localhost",
+        "object-src": "'none'",
+        "frame-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'"
       },
       "assetProtocol": {
         "enable": true,
         "scope": {
-          "allow": [
-            "$HOME/**",
-            "$DOWNLOAD/**",
-            "$DESKTOP/**",
-            "$DOCUMENT/**",
-            "$VIDEO/**",
-            "$AUDIO/**",
-            "$PICTURE/**",
-            "$TEMP/mk-toolbox/**"
-          ],
+          "allow": [],
           "requireLiteralLeadingDot": false
         }
       }
@@ -95,9 +91,18 @@
       "signingIdentity": "-",
       "hardenedRuntime": true,
       "dmg": {
-        "windowSize": { "width": 660, "height": 400 },
-        "appPosition": { "x": 180, "y": 180 },
-        "applicationFolderPosition": { "x": 480, "y": 180 }
+        "windowSize": {
+          "width": 660,
+          "height": 400
+        },
+        "appPosition": {
+          "x": 180,
+          "y": 180
+        },
+        "applicationFolderPosition": {
+          "x": 480,
+          "y": 180
+        }
       }
     },
     "windows": {
@@ -121,7 +126,8 @@
       ],
       "windows": {
         "installMode": "passive"
-      }
+      },
+      "requireSignedVersion": true
     }
   }
 }

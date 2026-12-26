@@ -1,11 +1,11 @@
 [package]
 name = "mk-toolbox"
-version = "2.1.0"
+version = "3.0.0"
 description = "MK Toolbox: offline-first desktop utility suite"
 authors = ["MK"]
 edition = "2021"
 license = "MIT"
-rust-version = "1.77.2"
+rust-version = "1.90"
 
 [lib]
 name = "mk_toolbox_lib"
@@ -16,11 +16,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset"] }
-tauri-plugin-opener = "2"
-tauri-plugin-dialog = "2"
-tauri-plugin-fs = "2"
-tauri-plugin-clipboard-manager = "2"
+tauri = { version = "2.13.1", features = ["protocol-asset"] }
+tauri-plugin-opener = "2.7.3"
+tauri-plugin-dialog = "2.9"
+tauri-plugin-fs = "2.8"
+tauri-plugin-clipboard-manager = "2.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["process", "io-util", "fs", "macros", "rt-multi-thread", "sync", "time"] }
@@ -28,20 +28,30 @@ tokio-util = "0.7"
 which = "7"
 base64 = "0.22"
 dirs = "6"
+# Path checks without Windows' \\?\ prefix, crash-safe temp files, checksums,
+# and secret redaction for the diagnostics log.
+dunce = "1"
+tempfile = "3"
+sha2 = "0.10"
+regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl"] }
 # API Lab HTTP client: rustls + ring + bundled Mozilla roots behaves the same on
 # Windows, Linux and Android (no OpenSSL, no cmake, no JNI verifier setup).
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-webpki-roots", "http2", "charset", "gzip", "brotli", "deflate"] }
 
-# Auto-updater: desktop only. Android updates come from a new APK, and the
-# updater/process plugins don't support mobile targets.
+# Auto-updater and single-instance lock: desktop only (Android updates come
+# from a new APK, and the system already runs one instance).
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-single-instance = "2.5"
+semver = "1"
 # Built-in speech-to-text: whisper.cpp compiled into the app (desktop only, so
 # Android never builds it). CPU everywhere; GPU backends are per-target below
 # or opt-in features. Heavy state (the model) loads only on first transcription.
 whisper-rs = "0.16"
 hound = "3.5"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # Metal is always present on macOS, so the GPU path is on by default there;
 # whisper.cpp falls back to the CPU when Metal can't initialise.
@@ -68,5 +78,6 @@ debug = false
 codegen-units = 1
 lto = true
 opt-level = "s"
-panic = "abort"
+# "unwind", not "abort": a panic in one job must not take the whole app down.
+panic = "unwind"
 strip = true

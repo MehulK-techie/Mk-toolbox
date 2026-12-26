@@ -1,5 +1,5 @@
 #[cfg(desktop)]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 #[cfg(desktop)]
 use std::process::Stdio;
 #[cfg(desktop)]
@@ -7,8 +7,6 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tauri::AppHandle;
-#[cfg(desktop)]
-use tauri_plugin_opener::OpenerExt;
 
 #[cfg(desktop)]
 use super::proc::{binary_source, command, resolve_binary};
@@ -59,18 +57,21 @@ async fn probe(name: &str, version_arg: &str) -> BinaryStatus {
     }
 }
 
+/// Optional external Whisper CLI (the built-in engine doesn't need it).
+#[cfg(desktop)]
+async fn whisper() -> BinaryStatus {
+    let path = tokio::task::spawn_blocking(super::transcribe::whisper_cli).await.ok().flatten().map(|(_, p)| p);
+    BinaryStatus { name: "whisper".into(), found: path.is_some(), source: path.as_deref().map(binary_source), path: path.map(|p| p.to_string_lossy().into_owned()), version: None }
+}
+
 /// Detect yt-dlp, ffmpeg, tesseract and LocalSend on this machine.
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn check_binaries() -> SystemReport {
-    let (yt, ff, ts) = tokio::join!(
-        probe("yt-dlp", "--version"),
-        probe("ffmpeg", "-version"),
-        probe("tesseract", "--version"),
-    );
+    let (yt, ff, ts, wh) = tokio::join!(probe("yt-dlp", "--version"), probe("ffmpeg", "-version"), probe("tesseract", "--version"), whisper());
     SystemReport {
         os: std::env::consts::OS,
-        binaries: vec![yt, ff, ts],
+        binaries: vec![yt, ff, ts, wh],
         localsend: localsend_candidate().is_some(),
     }
 }
@@ -80,7 +81,7 @@ pub async fn check_binaries() -> SystemReport {
 #[tauri::command]
 pub async fn check_binaries() -> SystemReport {
     let none = |n: &str| BinaryStatus { name: n.into(), found: false, path: None, version: None, source: None };
-    SystemReport { os: std::env::consts::OS, binaries: vec![none("yt-dlp"), none("ffmpeg"), none("tesseract")], localsend: false }
+    SystemReport { os: std::env::consts::OS, binaries: vec![none("yt-dlp"), none("ffmpeg"), none("tesseract"), none("whisper")], localsend: false }
 }
 
 #[derive(Serialize)]
@@ -207,60 +208,4 @@ pub fn launch_localsend() -> Result<String, String> {
     }
     cmd.spawn().map_err(|e| format!("Failed to launch LocalSend: {e}"))?;
     Ok(program.to_string_lossy().into_owned())
-}
-
-/// `~/Downloads/MK-Toolbox`, created on demand.
-#[tauri::command]
-pub async fn default_output_dir(app: AppHandle) -> Result<String, String> {
-    #[cfg(mobile)]
-    let base = Some(super::store::store_dir(&app)?);
-    #[cfg(desktop)]
-    let base = {
-        let _ = &app;
-        dirs::download_dir()
-            .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
-    };
-    let base = base.ok_or("Could not determine the Downloads folder")?;
-    let dir = base.join("MK-Toolbox");
-    tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
-    Ok(dir.to_string_lossy().into_owned())
-}
-
-#[tauri::command]
-pub async fn ensure_dir(path: String) -> Result<(), String> {
-    tokio::fs::create_dir_all(&path).await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn file_size(path: String) -> Result<u64, String> {
-    tokio::fs::metadata(&path).await.map(|m| m.len()).map_err(|e| e.to_string())
-}
-
-#[cfg(desktop)]
-#[tauri::command]
-pub fn reveal_in_folder(app: AppHandle, path: String) -> Result<(), String> {
-    let p = Path::new(&path);
-    if p.is_dir() {
-        app.opener().open_path(path.clone(), None::<&str>).map_err(|e| e.to_string())
-    } else {
-        app.opener().reveal_item_in_dir(p).map_err(|e| e.to_string())
-    }
-}
-
-#[cfg(desktop)]
-#[tauri::command]
-pub fn open_in_default_app(app: AppHandle, path: String) -> Result<(), String> {
-    app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
-}
-
-#[cfg(mobile)]
-#[tauri::command]
-pub fn reveal_in_folder(_app: AppHandle, _path: String) -> Result<(), String> {
-    Err("Revealing files is not available on Android".into())
-}
-
-#[cfg(mobile)]
-#[tauri::command]
-pub fn open_in_default_app(_app: AppHandle, _path: String) -> Result<(), String> {
-    Err("Opening files is not available on Android".into())
 }
