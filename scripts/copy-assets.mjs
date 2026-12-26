@@ -57,7 +57,7 @@ await build({
     minify: true,
     copyPublicDir: false,
     lib: {
-      entry: join(nm, 'tesseract.js', 'src', 'worker-script', 'browser', 'index.js'),
+      entry: join(root, 'scripts', 'ocr-worker', 'index.js'),
       formats: ['iife'],
       name: 'TesseractWorker',
       fileName: () => 'worker.min.js',

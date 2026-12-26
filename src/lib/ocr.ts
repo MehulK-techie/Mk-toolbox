@@ -2,7 +2,7 @@
 // bundled tesseract.js (WASM + eng/hin data shipped in /public/tesseract).
 // tesseract.js itself is imported on first use so it never weighs on startup.
 import type { Worker } from 'tesseract.js';
-import { uid } from './format';
+import { errMsg, uid } from './format';
 import { api, invokeRaw, isTauri } from './tauri';
 
 export type OcrLang = 'eng' | 'hin';
@@ -49,7 +49,10 @@ async function getWorker(langs: string): Promise<Worker> {
     workerLangs = langs;
     return worker;
   }
-  worker = await createWorker(langs.split('+'), OEM.LSTM_ONLY, {
+  // tesseract.js never settles when loading fails; it only calls errorHandler.
+  let fail: (e: Error) => void = () => {};
+  const failed = new Promise<never>((_, reject) => (fail = reject));
+  const created = createWorker(langs.split('+'), OEM.LSTM_ONLY, {
     workerPath: `${base}worker.min.js`,
     corePath: `${base}core/`,
     langPath: `${base}lang`,
@@ -57,7 +60,9 @@ async function getWorker(langs: string): Promise<Worker> {
     gzip: true,
     cacheMethod: 'none',
     logger: (m: { status: string; progress: number }) => progressCb?.(m.progress, m.status),
+    errorHandler: (e: unknown) => fail(new Error(`The text engine could not start: ${errMsg(e)}`)),
   });
+  worker = await Promise.race([created, failed]);
   workerLangs = langs;
   return worker;
 }
@@ -83,6 +88,14 @@ async function imageSize(src: Blob | HTMLCanvasElement): Promise<{ w: number; h:
   const size = { w: bmp.width, h: bmp.height };
   bmp.close();
   return size;
+}
+
+/** One load at a time: a run started while a cancelled one is still loading waits for the same engine. */
+let loading: Promise<unknown> = Promise.resolve();
+function sharedWorker(langs: string): Promise<Worker> {
+  const next = loading.then(() => getWorker(langs));
+  loading = next.catch(() => {});
+  return next;
 }
 
 /** Reject as soon as the signal fires, after running `stop`. */
@@ -149,7 +162,7 @@ export async function recognize(
 
   progressCb = opts.onProgress ?? null;
   try {
-    const w = await getWorker(langs);
+    const w = await stoppable(sharedWorker(langs), opts.signal, () => {});
     await w.setParameters({ preserve_interword_spaces: opts.preserveSpaces ? '1' : '0' });
     const { data } = await stoppable(w.recognize(image, {}, { text: true, blocks: !!opts.layout }), opts.signal, stopWorker);
     const res: OcrResult = { text: data.text.trim(), engine: 'bundled', confidence: data.confidence };
