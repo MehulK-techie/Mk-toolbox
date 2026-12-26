@@ -23,9 +23,18 @@ npm run dev              # UI only, in the browser (no native commands)
 ## Before you open a pull request
 
 ```bash
-npm run build                          # type check + production build, must have no errors
-cd src-tauri && cargo check            # Rust side, must have no warnings
+npm run build         # type check + production bundle
+npm run lint
+npm test              # unit tests
+npm run test:rust     # Rust tests, including the security regressions
+npm run test:e2e      # flows in a real browser, with the Rust side mocked
+npm run test:screens  # every screen at three sizes; look at the pictures
+cd src-tauri && cargo clippy --all-targets
 ```
+
+The two browser suites need a built `dist/` and Chromium (`npx playwright install chromium`).
+
+A new Rust command must be listed in `src-tauri/src/lib.rs`, `src-tauri/build.rs` and `src-tauri/capabilities/default.json`. If it takes a path, check it with `Grants` first. See [SECURITY.md](SECURITY.md).
 
 Then:
 
