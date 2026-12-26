@@ -182,7 +182,7 @@ export default function Whiteboard() {
           </>
         }
       />
-      <div ref={box} className="relative min-h-0 flex-1 [&_.excalidraw]:[--color-surface-primary-container:var(--color-control)] [&_.excalidraw]:[--color-on-primary-container:var(--color-fg)] [&_.excalidraw.theme--dark]:[--color-surface-primary-container:var(--color-control)] [&_.excalidraw.theme--dark]:[--color-on-primary-container:var(--color-fg)] [&_.excalidraw]:[--color-primary:var(--color-accent)] [&_.excalidraw.theme--dark]:[--color-primary:var(--color-accent)]">
+      <div ref={box} className="mk-board relative min-h-0 flex-1">
         {loadError && (
           <div className="p-6">
             <Notice

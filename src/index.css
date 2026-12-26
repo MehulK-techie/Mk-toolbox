@@ -313,3 +313,18 @@ input[type="color"].swatch::-moz-color-swatch { border: 1px solid var(--color-li
 .hl .hljs-deletion { color: #f87171; }
 .hl .hljs-emphasis { font-style: italic; }
 .hl .hljs-strong { font-weight: 600; }
+
+/* Excalidraw ships its own violet accent in unlayered CSS, so these rules stay
+   outside a layer too. */
+.mk-board .excalidraw,
+.mk-board .excalidraw.theme--dark {
+  --color-primary: var(--color-accent);
+  --color-primary-hover: var(--color-accent);
+  --color-primary-darker: var(--color-accent);
+  --color-primary-darkest: var(--color-accent);
+  --color-brand-hover: var(--color-accent);
+  --color-brand-active: var(--color-accent);
+  --color-primary-light: var(--color-control);
+  --color-surface-primary-container: var(--color-control);
+  --color-on-primary-container: var(--color-fg);
+}
