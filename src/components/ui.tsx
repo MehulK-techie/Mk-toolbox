@@ -1,3 +1,5 @@
+// The app's component kit: Radix primitives for behaviour and accessibility,
+// styled with the tokens from index.css. Tools build on these and nothing else.
 import {
   createContext,
   useCallback,
@@ -8,107 +10,86 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
-  type CSSProperties,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Copy, Loader2, Upload, X } from 'lucide-react';
+import { AlertDialog, Collapsible, Dialog, RadioGroup, Select as RSelect, Slider as RSlider, Switch as RSwitch, Tooltip as RTooltip } from 'radix-ui';
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Info, Loader2, Star, Upload, X } from 'lucide-react';
 import { copyText } from '../lib/tauri';
-import { moduleById, sectionOf, useNav, ViewCtx } from '../lib/nav';
+import { answer, useConfirmRequest } from '../lib/confirm';
+import { moduleById, sectionOf, toolInfo, useNav, ViewCtx } from '../lib/nav';
+import { togglePin, usePins } from '../lib/pins';
 import { useBackHandler } from '../lib/back';
+import { useIsMobile } from '../lib/useMobile';
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(' ');
-}
-
-// ------------------------------------------------------ Sliding indicator
-
-/**
- * Measures the active child (matched by `selector`) inside `container` so a
- * single absolutely-positioned pill can glide between items. Re-measures on
- * resize, so collapsing the sidebar or wrapping tabs keeps it aligned.
- */
-export function useSlidingIndicator(selector: string, key: unknown) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState<CSSProperties | null>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => {
-      const a = el.querySelector<HTMLElement>(selector);
-      if (!a) return setBox(null);
-      setBox({ transform: `translate(${a.offsetLeft}px, ${a.offsetTop}px)`, width: a.offsetWidth, height: a.offsetHeight });
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [selector, key]);
-  return { ref, box };
 }
 
 // ------------------------------------------------------------------ Button
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'subtle';
 const variants: Record<Variant, string> = {
-  primary:
-    'bg-accent text-accent-ink font-medium shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_1px_2px_rgb(0_0_0/0.3)] hover:bg-accent-strong disabled:bg-accent/40',
-  secondary: 'bg-panel-3 text-fg border border-line shadow-[inset_0_1px_0_rgb(255_255_255/0.04)] hover:border-line-strong hover:bg-panel-3/80',
+  primary: 'bg-accent text-accent-ink hover:bg-accent-strong',
+  secondary: 'border border-line-strong bg-raised text-fg hover:bg-control',
   subtle: 'bg-ink/[0.05] text-fg hover:bg-ink/[0.09]',
-  ghost: 'text-muted hover:text-fg hover:bg-ink/[0.06]',
-  danger: 'bg-err/10 text-err border border-err/20 hover:bg-err/20',
+  ghost: 'text-muted hover:bg-ink/[0.06] hover:text-fg',
+  danger: 'border border-err/30 bg-err/10 text-err hover:bg-err/20',
 };
+const buttonSizes = { sm: 'h-7 gap-1.5 px-2.5 text-small', md: 'h-8 gap-2 px-3 text-body', lg: 'h-9 gap-2 px-4 text-body' };
 
-export function Button({
-  variant = 'secondary',
-  size = 'md',
-  icon,
-  loading,
-  className,
-  children,
-  ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md' | 'lg'; icon?: ReactNode; loading?: boolean }) {
-  // Three fixed heights (28 / 32 / 40 px) keep rows of mixed buttons aligned.
-  const sizes = { sm: 'h-7 px-2.5 text-[12px] gap-1.5', md: 'h-8 px-3 text-[12.5px] gap-2', lg: 'h-10 px-4 text-[13.5px] gap-2' };
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md' | 'lg'; icon?: ReactNode; loading?: boolean };
+export function Button({ variant = 'secondary', size = 'md', icon, loading, className, children, ...rest }: ButtonProps) {
   return (
     <button
       type="button"
       {...rest}
       disabled={rest.disabled || loading}
+      aria-busy={loading || undefined}
       className={cx(
-        'inline-flex shrink-0 select-none items-center justify-center rounded-lg font-medium whitespace-nowrap transition-[background-color,border-color,color,opacity,transform,box-shadow] duration-150 ease-out enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50',
-        sizes[size],
+        'inline-flex shrink-0 items-center justify-center rounded-md font-medium whitespace-nowrap transition-[background-color,border-color,color,opacity] duration-100 disabled:cursor-not-allowed disabled:opacity-45',
+        buttonSizes[size],
         variants[variant],
         className,
       )}
     >
-      {loading ? <Loader2 className="size-3.5 animate-spin" /> : icon}
+      {loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : icon}
       {children}
     </button>
   );
 }
 
-export function IconButton({
-  label,
-  className,
-  children,
-  active,
-  ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; active?: boolean }) {
+/** Hover and focus hint. Icon-only controls always carry one. */
+export function Tooltip({ label, keys, side = 'bottom', children }: { label: ReactNode; keys?: string; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      {...rest}
-      className={cx(
-        'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted transition-[background-color,color,transform] duration-150 hover:bg-ink/[0.06] hover:text-fg enabled:active:scale-90 disabled:opacity-40',
-        active && 'bg-ink/[0.08] text-fg',
-        className,
-      )}
-    >
-      {children}
-    </button>
+    <RTooltip.Root>
+      <RTooltip.Trigger asChild>{children}</RTooltip.Trigger>
+      <RTooltip.Portal>
+        <RTooltip.Content side={side} sideOffset={6} collisionPadding={8} className="animate-fade-in z-[120] flex max-w-72 items-center gap-2 rounded-md bg-raised px-2 py-1 text-small text-fg shadow-pop">
+          {label}
+          {keys && <span className="kbd">{keys}</span>}
+        </RTooltip.Content>
+      </RTooltip.Portal>
+    </RTooltip.Root>
+  );
+}
+
+export function IconButton({ label, keys, side, className, children, active, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; keys?: string; side?: 'top' | 'right' | 'bottom' | 'left'; active?: boolean }) {
+  return (
+    <Tooltip label={label} keys={keys} side={side}>
+      <button
+        type="button"
+        aria-label={label}
+        {...rest}
+        className={cx(
+          'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors duration-100 hover:bg-ink/[0.06] hover:text-fg disabled:opacity-40',
+          active && 'bg-ink/[0.08] text-fg',
+          className,
+        )}
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -127,11 +108,11 @@ export function CopyButton({ text, label = 'Copy', size = 'sm', variant = 'secon
           setDone(true);
           setTimeout(() => setDone(false), 1400);
         } catch (e) {
-          toast.error(`Copy failed: ${String(e)}`);
+          toast.error(`Couldn't copy: ${String(e)}`);
         }
       }}
     >
-      {done ? 'Copied ✓' : label}
+      <span aria-live="polite">{done ? 'Copied' : label}</span>
     </Button>
   );
 }
@@ -146,7 +127,7 @@ export interface SegOption<T extends string> {
   disabled?: boolean;
 }
 
-/** Tactile pill toggle group: the app-wide replacement for radios/selects. */
+/** Single choice in a row. Arrow keys move the selection. */
 export function Segmented<T extends string>({
   options,
   value,
@@ -155,6 +136,7 @@ export function Segmented<T extends string>({
   className,
   full,
   scroll,
+  label,
 }: {
   options: SegOption<T>[];
   value: T;
@@ -162,50 +144,40 @@ export function Segmented<T extends string>({
   size?: 'sm' | 'md';
   className?: string;
   full?: boolean;
-  /** Scroll horizontally instead of clipping when the tabs do not fit (narrow windows). */
+  /** Scroll horizontally instead of clipping when the options do not fit. */
   scroll?: boolean;
+  label?: string;
 }) {
-  const { ref, box } = useSlidingIndicator('[aria-checked="true"]', `${value}|${options.length}|${size}`);
+  const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (scroll) ref.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [scroll, value, ref]);
+  }, [scroll, value]);
   const group = (
-    <div
+    <RadioGroup.Root
       ref={ref}
-      role="radiogroup"
-      className={cx('relative inline-flex items-center gap-0.5 rounded-[10px] bg-panel-2 p-0.5', full && 'flex w-full', className)}
+      aria-label={label}
+      orientation="horizontal"
+      value={value}
+      onValueChange={(v) => onChange(v as T)}
+      className={cx('inline-flex items-center gap-0.5 rounded-lg border border-line bg-canvas p-0.5', full && 'flex w-full', className)}
     >
-      {box && (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute top-0 left-0 rounded-lg bg-panel shadow-[0_0_0_1px_var(--color-line-strong),0_1px_2px_rgb(0_0_0/0.18)] transition-[transform,width] duration-300 ease-[var(--ease-out-expo)]"
-          style={box}
-        />
-      )}
-      {options.map((o) => {
-        const active = o.value === value;
-        return (
-          <button
-            key={o.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            title={o.hint}
-            disabled={o.disabled}
-            onClick={() => onChange(o.value)}
-            className={cx(
-              'relative inline-flex items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-colors duration-150 disabled:opacity-40',
-              size === 'sm' ? 'h-6 px-2 text-[11.5px]' : 'h-7 px-3 text-[12.5px]',
-              full && 'flex-1',
-              active ? 'text-fg' : 'text-muted hover:text-fg',
-            )}
-          >
-            {o.icon}
-            {o.label}
-          </button>
-        );
-      })}
-    </div>
+      {options.map((o) => (
+        <RadioGroup.Item
+          key={o.value}
+          value={o.value}
+          title={o.hint}
+          disabled={o.disabled}
+          className={cx(
+            'inline-flex items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap text-muted transition-colors duration-100 hover:text-fg disabled:opacity-40 data-[state=checked]:bg-control data-[state=checked]:text-fg',
+            size === 'sm' ? 'h-6 px-2 text-small' : 'h-7 px-2.5 text-body',
+            full && 'min-w-0 flex-1',
+          )}
+        >
+          {o.icon}
+          {o.label}
+        </RadioGroup.Item>
+      ))}
+    </RadioGroup.Root>
   );
   return scroll ? <ScrollFade>{group}</ScrollFade> : group;
 }
@@ -252,162 +224,93 @@ export function ScrollFade({ children, className }: { children: ReactNode; class
 // ------------------------------------------------------------------ Switch
 
 export function Switch({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; hint?: ReactNode; disabled?: boolean }) {
+  const id = useId();
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className="group inline-flex items-center gap-2.5 text-left disabled:opacity-50"
-    >
-      <span
-        className={cx(
-          'relative inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full border transition-colors duration-150',
-          checked ? 'border-accent/60 bg-accent' : 'border-line-strong bg-panel-3',
-        )}
+    <div className={cx('flex items-start gap-2.5', disabled && 'opacity-50')}>
+      <RSwitch.Root
+        id={id}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onChange}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        className="touch-exempt mt-px inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full bg-ink/20 transition-colors duration-100 data-[state=checked]:bg-accent"
       >
-        <span
-          className={cx(
-            'absolute size-3 rounded-full bg-white shadow transition-transform duration-150',
-            checked ? 'translate-x-[14px]' : 'translate-x-[2px] bg-white/70',
-          )}
-        />
-      </span>
+        <RSwitch.Thumb className="block size-3.5 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform duration-100 data-[state=checked]:translate-x-[14px]" />
+      </RSwitch.Root>
       {(label || hint) && (
-        <span className="flex flex-col">
-          {label && <span className="text-[12.5px] text-fg">{label}</span>}
-          {hint && <span className="text-[11px] text-subtle">{hint}</span>}
+        <span className="flex min-w-0 flex-col">
+          {label && (
+            <label htmlFor={id} className="text-body text-fg">
+              {label}
+            </label>
+          )}
+          {hint && (
+            <span id={`${id}-hint`} className="text-small text-subtle">
+              {hint}
+            </span>
+          )}
         </span>
       )}
-    </button>
+    </div>
   );
 }
 
 // ------------------------------------------------------------------ Slider
 
-export function Slider({
-  value,
-  onChange,
-  min,
-  max,
-  step = 1,
-  label,
-  format,
-}: {
-  value: number;
-  onChange: (v: number) => void;
-  min: number;
-  max: number;
-  step?: number;
-  label?: ReactNode;
-  format?: (v: number) => ReactNode;
-}) {
-  const fill = ((value - min) / (max - min)) * 100;
+export function Slider({ value, onChange, min, max, step = 1, label, format }: { value: number; onChange: (v: number) => void; min: number; max: number; step?: number; label?: ReactNode; format?: (v: number) => ReactNode }) {
+  const id = useId();
   return (
-    <div className="flex w-full flex-col gap-1.5">
+    <div className="flex w-full flex-col gap-2">
       {label && (
-        <div className="flex items-center justify-between">
-          <span className="text-[12px] text-muted">{label}</span>
-          <span className="font-mono text-[11.5px] text-fg tabular-nums">{format ? format(value) : value}</span>
+        <div className="flex items-center justify-between gap-3">
+          <span id={id} className="label">
+            {label}
+          </span>
+          <span className="font-mono text-small text-fg tabular-nums">{format ? format(value) : value}</span>
         </div>
       )}
-      <input
-        type="range"
-        className="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        style={{ '--fill': `${fill}%` } as CSSProperties}
-        onChange={(e) => onChange(Number(e.target.value))}
-      />
+      <RSlider.Root value={[value]} min={min} max={max} step={step} onValueChange={([v]) => onChange(v)} className="relative flex h-4 w-full touch-none items-center select-none">
+        <RSlider.Track className="relative h-1 flex-1 rounded-full bg-ink/15">
+          <RSlider.Range className="absolute h-full rounded-full bg-accent" />
+        </RSlider.Track>
+        <RSlider.Thumb aria-labelledby={label ? id : undefined} aria-label={label ? undefined : 'Value'} className="touch-exempt block size-4 rounded-full border border-black/20 bg-white shadow-sm" />
+      </RSlider.Root>
     </div>
   );
 }
 
 // ------------------------------------------------------------------ Select
 
-/** Custom popover select (no native <select> anywhere in the app). */
-export function Select<T extends string>({
-  value,
-  options,
-  onChange,
-  className,
-  placeholder = 'Select…',
-}: {
-  value: T | null;
-  options: { value: T; label: ReactNode; hint?: ReactNode }[];
-  onChange: (v: T) => void;
-  className?: string;
-  placeholder?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const [hi, setHi] = useState(0);
-  const ref = useRef<HTMLDivElement>(null);
-  const current = options.find((o) => o.value === value);
+const NONE = '\u0000none'; // Radix reserves the empty string
 
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [open]);
-
+export function Select<T extends string>({ value, options, onChange, className, placeholder = 'Choose…', label }: { value: T | null; options: { value: T; label: ReactNode; hint?: ReactNode }[]; onChange: (v: T) => void; className?: string; placeholder?: string; label?: string }) {
   return (
-    <div ref={ref} className={cx('relative', className)}>
-      <button
-        type="button"
-        className="input flex items-center justify-between gap-2 text-left"
-        onClick={() => {
-          setOpen((o) => !o);
-          setHi(Math.max(0, options.findIndex((o) => o.value === value)));
-        }}
-        onKeyDown={(e) => {
-          if (!open) return;
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            setHi((h) => Math.min(options.length - 1, h + 1));
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setHi((h) => Math.max(0, h - 1));
-          } else if (e.key === 'Enter') {
-            e.preventDefault();
-            onChange(options[hi].value);
-            setOpen(false);
-          } else if (e.key === 'Escape') setOpen(false);
-        }}
-      >
-        <span className={cx('truncate', !current && 'text-subtle')}>{current ? current.label : placeholder}</span>
-        <ChevronDown className="size-3.5 shrink-0 text-subtle" />
-      </button>
-      {open && (
-        <div className="animate-pop-in absolute top-full right-0 left-0 z-40 mt-1 max-h-72 overflow-auto rounded-lg bg-panel-2 p-1 shadow-pop">
-          {options.map((o, i) => (
-            <button
-              key={o.value}
-              type="button"
-              onMouseEnter={() => setHi(i)}
-              onClick={() => {
-                onChange(o.value);
-                setOpen(false);
-              }}
-              className={cx(
-                'flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-[12.5px]',
-                i === hi ? 'bg-ink/[0.07] text-fg' : 'text-muted',
-              )}
-            >
-              <span className="truncate">{o.label}</span>
-              <span className="flex items-center gap-2">
-                {o.hint && <span className="font-mono text-[11px] text-subtle">{o.hint}</span>}
-                {o.value === value && <Check className="size-3.5 text-accent" />}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
+    <div className={className}>
+      <RSelect.Root value={value === null ? undefined : value || NONE} onValueChange={(v) => onChange((v === NONE ? '' : v) as T)}>
+        <RSelect.Trigger aria-label={label} className="input flex items-center justify-between gap-2 text-left data-[placeholder]:text-subtle">
+          <span className="min-w-0 truncate">
+            <RSelect.Value placeholder={placeholder} />
+          </span>
+          <ChevronDown className="size-3.5 shrink-0 text-subtle" />
+        </RSelect.Trigger>
+        <RSelect.Portal>
+          <RSelect.Content position="popper" sideOffset={4} collisionPadding={8} className="animate-pop-in z-[110] max-h-[min(20rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg bg-raised shadow-pop">
+            <RSelect.Viewport className="p-1">
+              {options.map((o) => (
+                <RSelect.Item key={o.value} value={o.value || NONE} className="flex min-h-8 items-center justify-between gap-3 rounded-md px-2 text-body text-muted outline-none data-[highlighted]:bg-ink/[0.07] data-[highlighted]:text-fg data-[state=checked]:text-fg">
+                  <RSelect.ItemText>{o.label}</RSelect.ItemText>
+                  <span className="flex items-center gap-2">
+                    {o.hint && <span className="font-mono text-caption text-subtle">{o.hint}</span>}
+                    <RSelect.ItemIndicator>
+                      <Check className="size-3.5 text-accent" />
+                    </RSelect.ItemIndicator>
+                  </span>
+                </RSelect.Item>
+              ))}
+            </RSelect.Viewport>
+          </RSelect.Content>
+        </RSelect.Portal>
+      </RSelect.Root>
     </div>
   );
 }
@@ -417,22 +320,40 @@ export function Select<T extends string>({
 export function Field({ label, hint, children, className }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
   const id = useId();
   return (
-    <div className={cx('flex flex-col gap-1.5', className)} id={id}>
+    <div role="group" aria-labelledby={id} className={cx('flex flex-col gap-1.5', className)}>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="label">{label}</span>
-        {hint && <span className="text-[11px] text-subtle">{hint}</span>}
+        <span id={id} className="label">
+          {label}
+        </span>
+        {hint && <span className="text-caption text-subtle">{hint}</span>}
       </div>
       {children}
     </div>
   );
 }
 
+/** Options most people never touch: closed until asked for. */
+export function Disclosure({ label, children, open, onOpenChange, note }: { label: ReactNode; children: ReactNode; open?: boolean; onOpenChange?: (o: boolean) => void; note?: ReactNode }) {
+  const [own, setOwn] = useState(false);
+  const isOpen = open ?? own;
+  return (
+    <Collapsible.Root open={isOpen} onOpenChange={onOpenChange ?? setOwn} className="flex flex-col">
+      <Collapsible.Trigger className="flex h-8 items-center gap-1.5 rounded-md text-left text-body font-medium text-muted hover:text-fg">
+        <ChevronRight className={cx('size-3.5 transition-transform duration-100', isOpen && 'rotate-90')} />
+        {label}
+        {note && <span className="ml-auto text-caption font-normal text-subtle">{note}</span>}
+      </Collapsible.Trigger>
+      <Collapsible.Content className="flex flex-col gap-4 pt-2">{children}</Collapsible.Content>
+    </Collapsible.Root>
+  );
+}
+
 export function Panel({ children, className, title, actions }: { children: ReactNode; className?: string; title?: ReactNode; actions?: ReactNode }) {
   return (
-    <section className={cx('rounded-xl border border-line bg-panel', className)}>
+    <section className={cx('rounded-lg border border-line bg-card', className)}>
       {(title || actions) && (
-        <header className="flex h-11 items-center justify-between gap-3 border-b border-line px-4">
-          <h3 className="text-[12.5px] font-medium text-fg">{title}</h3>
+        <header className="flex min-h-10 items-center justify-between gap-3 border-b border-line px-4 py-1.5">
+          <h3 className="text-body font-medium text-fg">{title}</h3>
           <div className="flex items-center gap-1.5">{actions}</div>
         </header>
       )}
@@ -441,46 +362,60 @@ export function Panel({ children, className, title, actions }: { children: React
   );
 }
 
-export function Badge({ children, tone = 'neutral', className }: { children: ReactNode; tone?: 'neutral' | 'ok' | 'warn' | 'err' | 'accent'; className?: string }) {
-  const tones = {
-    neutral: 'bg-ink/[0.05] text-muted border-line',
-    ok: 'bg-ok/10 text-ok border-ok/20',
-    warn: 'bg-warn/10 text-warn border-warn/20',
-    err: 'bg-err/10 text-err border-err/20',
-    accent: 'bg-accent/10 text-accent border-accent/25',
-  };
-  return <span className={cx('inline-flex h-5 items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium whitespace-nowrap', tones[tone], className)}>{children}</span>;
+type Tone = 'neutral' | 'ok' | 'warn' | 'err' | 'accent';
+export function Badge({ children, tone = 'neutral', className }: { children: ReactNode; tone?: Tone; className?: string }) {
+  const tones: Record<Tone, string> = { neutral: 'bg-ink/[0.06] text-muted', ok: 'bg-ok/10 text-ok', warn: 'bg-warn/10 text-warn', err: 'bg-err/10 text-err', accent: 'bg-accent/10 text-accent' };
+  return <span className={cx('inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-caption font-medium whitespace-nowrap', tones[tone], className)}>{children}</span>;
 }
 
-export function Progress({ value, tone = 'accent', className, indeterminate }: { value: number; tone?: 'accent' | 'ok' | 'err'; className?: string; indeterminate?: boolean }) {
-  const colors = { accent: 'bg-accent', ok: 'bg-ok', err: 'bg-err' };
+/** What failed and what to do next. Use this instead of a bare red line. */
+export function Notice({ tone = 'err', title, children, actions, testId }: { tone?: 'err' | 'warn' | 'ok' | 'info'; title: ReactNode; children?: ReactNode; actions?: ReactNode; testId?: string }) {
+  const Icon = tone === 'ok' ? CheckCircle2 : tone === 'info' ? Info : AlertTriangle;
+  const color = { err: 'text-err', warn: 'text-warn', ok: 'text-ok', info: 'text-accent' }[tone];
+  const box = { err: 'border-err/25 bg-err/[0.06]', warn: 'border-warn/25 bg-warn/[0.05]', ok: 'border-ok/25 bg-ok/[0.05]', info: 'border-line bg-card' }[tone];
   return (
-    <div className={cx('relative h-1.5 w-full overflow-hidden rounded-full bg-ink/[0.07]', className)}>
-      {indeterminate ? (
-        <div className={cx('absolute inset-y-0 w-1/3 animate-[indeterminate_1.1s_ease-in-out_infinite] rounded-full', colors[tone])} />
-      ) : (
-        <div
-          className={cx('relative h-full overflow-hidden rounded-full transition-[width] duration-300 ease-out', tone === 'accent' ? 'bg-accent' : colors[tone])}
-          style={{ width: `${Math.max(0, Math.min(100, value))}%` }}
-        >
-          {tone === 'accent' && value > 0 && value < 100 && <span className="progress-sheen absolute inset-0" />}
-        </div>
-      )}
-      <style>{`@keyframes indeterminate{0%{left:-35%}100%{left:100%}}`}</style>
+    <div role={tone === 'err' ? 'alert' : 'status'} data-testid={testId} className={cx('flex items-start gap-3 rounded-lg border px-3.5 py-3', box)}>
+      <Icon className={cx('mt-0.5 size-4 shrink-0', color)} aria-hidden />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="text-body font-medium text-fg">{title}</div>
+        {children && <div className="selectable text-small break-words text-muted">{children}</div>}
+        {actions && <div className="flex flex-wrap items-center gap-2 pt-1.5">{actions}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function Progress({ value, tone = 'accent', className, indeterminate, label = 'Progress' }: { value: number; tone?: 'accent' | 'ok' | 'err'; className?: string; indeterminate?: boolean; label?: string }) {
+  const colors = { accent: 'bg-accent', ok: 'bg-ok', err: 'bg-err' };
+  const v = Math.max(0, Math.min(100, value));
+  return (
+    <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={indeterminate ? undefined : Math.round(v)} className={cx('relative h-1 w-full overflow-hidden rounded-full bg-ink/10', className)}>
+      <div className={cx('h-full w-full origin-left rounded-full', colors[tone], indeterminate ? 'animate-indeterminate' : 'transition-transform duration-200 ease-out')} style={indeterminate ? undefined : { transform: `scaleX(${v / 100})` }} />
     </div>
   );
 }
 
 export function Spinner({ className }: { className?: string }) {
-  return <Loader2 className={cx('size-4 animate-spin text-muted', className)} />;
+  return <Loader2 role="status" aria-label="Loading" className={cx('size-4 animate-spin text-muted', className)} />;
 }
 
 export function Empty({ icon, title, children }: { icon: ReactNode; title: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-      <div className="mb-1 flex size-10 items-center justify-center rounded-xl border border-line bg-panel-2 text-muted">{icon}</div>
-      <div className="text-[13px] font-medium text-fg">{title}</div>
-      {children && <div className="max-w-sm text-[12px] text-subtle">{children}</div>}
+    <div className="flex flex-col items-center justify-center gap-1.5 py-10 text-center">
+      <div className="mb-1 text-subtle">{icon}</div>
+      <div className="text-body font-medium text-fg">{title}</div>
+      {children && <div className="max-w-sm text-small text-subtle">{children}</div>}
+    </div>
+  );
+}
+
+/** Placeholder rows while something loads. */
+export function Skeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div role="status" aria-label="Loading" className="flex flex-col gap-2 p-4">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="h-9 animate-pulse rounded-md bg-ink/[0.05]" />
+      ))}
     </div>
   );
 }
@@ -488,8 +423,8 @@ export function Empty({ icon, title, children }: { icon: ReactNode; title: React
 // --------------------------------------------------------------- Dropzone
 
 /**
- * HTML5 drop target + click-to-browse. Window-level native drag & drop is
- * disabled in tauri.conf.json so that the webview receives real File objects.
+ * HTML5 drop target and click-to-browse. Native drag & drop is disabled in
+ * tauri.conf.json so that the webview receives real File objects.
  */
 export function Dropzone({
   onFiles,
@@ -500,8 +435,11 @@ export function Dropzone({
   compact,
   className,
   icon,
+  onPick,
 }: {
   onFiles: (files: File[]) => void;
+  /** Opens a native dialog instead of the browser's file picker. */
+  onPick?: () => void;
   accept?: string;
   multiple?: boolean;
   title: ReactNode;
@@ -514,6 +452,16 @@ export function Dropzone({
   const input = useRef<HTMLInputElement>(null);
   const depth = useRef(0);
 
+  const toast = useToast();
+  const take = (all: File[]) => {
+    const ok = all.filter(accepts);
+    if (ok.length < all.length) {
+      const names = all.filter((f) => !accepts(f)).map((f) => f.name);
+      toast.error(`${names.length === 1 ? `"${names[0]}" isn't` : `${names.length} files aren't`} a type this tool opens${ok.length ? '; the rest were added' : ''}.`);
+    }
+    if (ok.length) onFiles(multiple ? ok : ok.slice(0, 1));
+  };
+  const choose = () => (onPick ? onPick() : input.current?.click());
   const accepts = useCallback(
     (f: File) => {
       if (!accept) return true;
@@ -531,8 +479,12 @@ export function Dropzone({
     <div
       role="button"
       tabIndex={0}
-      onClick={() => input.current?.click()}
-      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && input.current?.click()}
+      onClick={choose}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        choose();
+      }}
       onDragEnter={(e) => {
         e.preventDefault();
         depth.current++;
@@ -550,27 +502,18 @@ export function Dropzone({
         e.preventDefault();
         depth.current = 0;
         setOver(false);
-        const files = Array.from(e.dataTransfer.files).filter(accepts);
-        if (files.length) onFiles(multiple ? files : files.slice(0, 1));
+        take(Array.from(e.dataTransfer.files));
       }}
       className={cx(
-        'group flex cursor-default flex-col items-center justify-center rounded-xl border border-dashed text-center transition-all duration-200 ease-[var(--ease-spring)] outline-none',
+        'group flex cursor-default flex-col items-center justify-center rounded-lg border border-dashed text-center transition-colors duration-100',
         compact ? 'gap-1 px-4 py-4' : 'gap-2 px-6 py-10',
-        over ? 'dropzone-active scale-[1.01] border-transparent bg-accent/[0.06]' : 'border-line-strong bg-panel/60 hover:border-ink/25 hover:bg-panel',
+        over ? 'dropzone-active bg-accent/[0.06]' : 'border-line-strong bg-card/50 hover:border-ink/30 hover:bg-card',
         className,
       )}
     >
-      <div
-        className={cx(
-          'flex items-center justify-center rounded-xl border border-line bg-panel-2 text-muted transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-translate-y-0.5',
-          compact ? 'size-8' : 'mb-1 size-11',
-          over && '-translate-y-1 scale-110 border-accent/50 text-accent',
-        )}
-      >
-        {icon ?? <Upload className="size-4" />}
-      </div>
-      <div className="text-[13px] font-medium text-fg">{title}</div>
-      {subtitle && <div className="text-[11.5px] text-subtle">{subtitle}</div>}
+      <div className={cx('text-subtle transition-colors group-hover:text-fg', !compact && 'mb-1 [&>svg]:size-6', over && 'text-accent')}>{icon ?? <Upload className="size-4" />}</div>
+      <div className="text-body font-medium text-fg">{title}</div>
+      {subtitle && <div className="text-small text-subtle">{subtitle}</div>}
       <input
         ref={input}
         type="file"
@@ -578,8 +521,7 @@ export function Dropzone({
         accept={accept}
         multiple={multiple}
         onChange={(e) => {
-          const files = Array.from(e.target.files ?? []).filter(accepts);
-          if (files.length) onFiles(files);
+          take(Array.from(e.target.files ?? []));
           e.target.value = '';
         }}
       />
@@ -594,6 +536,7 @@ interface ToastItem {
   id: number;
   kind: ToastKind;
   msg: ReactNode;
+  count: number;
   action?: { label: string; run: () => void };
 }
 interface ToastApi {
@@ -607,72 +550,186 @@ export const useToast = () => useContext(ToastCtx);
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
-  const push = useCallback((kind: ToastKind, msg: ReactNode, action?: ToastItem['action']) => {
-    const id = nextId.current++;
-    setItems((it) => [...it.slice(-3), { id, kind, msg, action }]);
-    setTimeout(() => setItems((it) => it.filter((t) => t.id !== id)), kind === 'error' ? 7000 : 4200);
+  const timers = useRef(new Map<number, number>());
+  const remove = useCallback((id: number) => {
+    window.clearTimeout(timers.current.get(id));
+    timers.current.delete(id);
+    setItems((it) => it.filter((t) => t.id !== id));
   }, []);
+  const push = useCallback(
+    (kind: ToastKind, msg: ReactNode, action?: ToastItem['action']) => {
+      const id = nextId.current++;
+      // The same message again replaces the old one and shows a count.
+      setItems((it) => {
+        const same = it.find((t) => t.kind === kind && typeof msg === 'string' && t.msg === msg);
+        return [...it.filter((t) => t !== same).slice(-2), { id, kind, msg, action, count: (same?.count ?? 0) + 1 }];
+      });
+      timers.current.set(id, window.setTimeout(() => remove(id), kind === 'error' ? 8000 : 4200));
+    },
+    [remove],
+  );
   const api = useRef<ToastApi>({
     info: (m, a) => push('info', m, a),
     ok: (m, a) => push('ok', m, a),
     error: (m) => push('error', m),
   }).current;
+  const tone = { ok: 'text-ok', error: 'text-err', info: 'text-accent' };
   return (
     <ToastCtx.Provider value={api}>
-      {children}
-      <div className="pointer-events-none fixed inset-x-3 bottom-[calc(80px+env(safe-area-inset-bottom))] z-[100] flex flex-col gap-2 md:inset-x-auto md:right-4 md:bottom-4 md:w-[360px]">
-        {items.map((t) => (
-          <div
-            key={t.id}
-            className="animate-pop-in pointer-events-auto flex items-start gap-2.5 rounded-xl bg-panel-2 px-3.5 py-3 text-[12.5px] shadow-pop"
-          >
-            <span className={cx('mt-1 size-1.5 shrink-0 rounded-full', t.kind === 'ok' ? 'bg-ok' : t.kind === 'error' ? 'bg-err' : 'bg-accent')} />
-            <div className="selectable min-w-0 flex-1 break-words text-fg">{t.msg}</div>
-            {t.action && (
-              <button
-                type="button"
-                className="shrink-0 rounded-md px-1.5 text-[12px] font-medium text-accent hover:bg-accent/10"
-                onClick={() => {
-                  t.action!.run();
-                  setItems((it) => it.filter((x) => x.id !== t.id));
-                }}
-              >
-                {t.action.label}
+      <RTooltip.Provider delayDuration={450} skipDelayDuration={200}>
+        {children}
+      </RTooltip.Provider>
+      <div role="region" aria-label="Notifications" aria-live="polite" className="pointer-events-none fixed inset-x-3 bottom-[calc(80px+env(safe-area-inset-bottom))] z-[100] flex flex-col gap-2 md:inset-x-auto md:right-4 md:bottom-11 md:w-[340px]">
+        {items.map((t) => {
+          const Icon = t.kind === 'ok' ? CheckCircle2 : t.kind === 'error' ? AlertTriangle : Info;
+          return (
+            <div key={t.id} data-testid="toast" className="animate-pop-in pointer-events-auto flex items-start gap-2.5 rounded-lg bg-raised px-3 py-2.5 text-body shadow-pop">
+              <Icon className={cx('mt-0.5 size-3.5 shrink-0', tone[t.kind])} aria-hidden />
+              <div className="selectable min-w-0 flex-1 break-words text-fg">
+                {t.msg}
+                {t.count > 1 && <span className="ml-1.5 text-subtle tabular-nums">×{t.count}</span>}
+              </div>
+              {t.action && (
+                <button
+                  type="button"
+                  className="touch-exempt shrink-0 rounded px-1.5 font-medium text-accent hover:bg-accent/10"
+                  onClick={() => {
+                    t.action!.run();
+                    remove(t.id);
+                  }}
+                >
+                  {t.action.label}
+                </button>
+              )}
+              <button type="button" aria-label="Dismiss" className="touch-exempt mt-0.5 shrink-0 text-subtle hover:text-fg" onClick={() => remove(t.id)}>
+                <X className="size-3.5" />
               </button>
-            )}
-            <button type="button" className="shrink-0 text-subtle hover:text-fg" onClick={() => setItems((it) => it.filter((x) => x.id !== t.id))}>
-              <X className="size-3.5" />
-            </button>
-          </div>
-        ))}
+            </div>
+          );
+        })}
       </div>
     </ToastCtx.Provider>
   );
 }
 
-// ------------------------------------------------------------- Page chrome
+// ------------------------------------------------------------ Confirmation
 
-export function ToolHeader({ title, description, actions, tabs }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; tabs?: ReactNode }) {
-  const view = useContext(ViewCtx);
-  const switched = !!view && (sectionOf(view)?.modules.length ?? 0) > 1;
+/** Renders confirmAction() requests. Mounted once, in App. */
+export function ConfirmHost() {
+  const req = useConfirmRequest();
+  // Keep the text while the dialog closes.
+  const shown = useRef(req);
+  if (req) shown.current = req;
+  const r = shown.current;
+  const items = r?.items ?? [];
   return (
-    <div className="flex shrink-0 flex-col gap-3 border-b border-line px-4 pt-3 pb-3 md:px-6 md:pt-5 md:pb-4">
-      <SectionSwitch />
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 empty:hidden">
-        {(title || description) && (
-          <div className="min-w-0 flex-1">
-            {!switched && <h1 className="hidden text-[18px] font-semibold tracking-tight text-fg md:block">{title}</h1>}
-            {description && <p className="mt-0.5 line-clamp-2 text-[12.5px] text-muted">{description}</p>}
+    <AlertDialog.Root open={!!req} onOpenChange={(o) => !o && answer(false)}>
+      <AlertDialog.Portal>
+        <AlertDialog.Overlay className="animate-fade-in fixed inset-0 z-[130] bg-black/60" />
+        <AlertDialog.Content data-testid="confirm" className="animate-pop-in fixed top-1/2 left-1/2 z-[131] flex w-[440px] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-raised p-5 shadow-pop">
+          <div className="flex flex-col gap-1.5">
+            <AlertDialog.Title className="text-title font-semibold">{r?.title}</AlertDialog.Title>
+            <AlertDialog.Description className="text-body text-muted">{r?.body}</AlertDialog.Description>
           </div>
-        )}
-        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
-      </div>
-      {tabs && <div className="flex min-w-0 [&>*]:min-w-0">{tabs}</div>}
-    </div>
+          {items.length > 0 && (
+            <div className="flex flex-col gap-1">
+              {items.length > 1 && <span className="label tabular-nums">{items.length} items affected</span>}
+              <ul className="selectable max-h-40 overflow-y-auto rounded-md border border-line bg-canvas px-3 py-2 font-mono text-small text-muted">
+                {items.map((i, n) => (
+                  <li key={n} className="break-all">
+                    {i}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <AlertDialog.Cancel asChild>
+              <Button>Cancel</Button>
+            </AlertDialog.Cancel>
+            <Button data-testid="confirm-ok" variant={r?.danger ? 'danger' : 'primary'} onClick={() => answer(true)}>
+              {r?.confirm}
+            </Button>
+          </div>
+        </AlertDialog.Content>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
   );
 }
 
-/** Switches between the modules that share one navigation section (e.g. Images | QR Codes). */
+// ------------------------------------------------------------- Page chrome
+
+/** Is this pane (tool inside a module) the one on screen? */
+export const PaneCtx = createContext(true);
+const slots = new Map<string, HTMLElement>();
+const slotListeners = new Set<() => void>();
+
+/**
+ * Puts a tool's primary action into the header, where every tool has it. On
+ * phones it renders nothing: there the action sits in the bottom bar.
+ */
+export function HeaderAction({ children }: { children: ReactNode }) {
+  const view = useContext(ViewCtx);
+  const shown = useContext(PaneCtx);
+  const mobile = useIsMobile();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const read = () => setSlot((view && slots.get(view)) || null);
+    read();
+    slotListeners.add(read);
+    return () => void slotListeners.delete(read);
+  }, [view]);
+  return slot && shown && !mobile ? createPortal(children, slot) : null;
+}
+
+/** Title, one-line description, pin, and the tool's main action on the right. */
+export function ToolHeader({ title, description, actions, tabs }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; tabs?: ReactNode }) {
+  const view = useContext(ViewCtx);
+  const nav = useNav();
+  const mobile = useIsMobile();
+  const pins = usePins();
+  const slot = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!view) return;
+      if (el) slots.set(view, el);
+      else slots.delete(view);
+      slotListeners.forEach((l) => l());
+    },
+    [view],
+  );
+  const tool = view ? toolInfo(view, nav.tools[view]) : undefined;
+  if (mobile)
+    return (
+      <div className="flex shrink-0 flex-col gap-3 border-b border-line px-4 pt-3 pb-3">
+        <SectionSwitch />
+        {description && <p className="line-clamp-2 text-body text-muted">{description}</p>}
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        {tabs && <div className="flex min-w-0 [&>*]:min-w-0">{tabs}</div>}
+      </div>
+    );
+  const pinned = !!tool && pins.includes(tool.key);
+  return (
+    <header className="flex min-h-15 shrink-0 items-center gap-4 border-b border-line px-6 py-2.5">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1">
+          <h1 className="truncate text-title font-semibold tracking-tight">{tool?.label ?? title}</h1>
+          {tool && (
+            <IconButton label={pinned ? 'Unpin from sidebar' : 'Pin to sidebar'} aria-pressed={pinned} className="size-6" onClick={() => togglePin(tool.key)}>
+              <Star className={cx('size-3.5', pinned && 'fill-current text-accent')} />
+            </IconButton>
+          )}
+        </div>
+        {description && <p className="truncate text-small text-muted">{description}</p>}
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {actions}
+        <div ref={slot} className="flex items-center gap-2 empty:hidden" data-testid="header-action" />
+      </div>
+    </header>
+  );
+}
+
+/** Phones: switches between the modules that share one navigation section. */
 function SectionSwitch() {
   const view = useContext(ViewCtx);
   const nav = useNav();
@@ -683,6 +740,7 @@ function SectionSwitch() {
       <Segmented
         size="sm"
         scroll
+        label="Tools in this section"
         value={view}
         onChange={(m) => nav.go(m)}
         options={section.modules.map((m) => {
@@ -699,11 +757,11 @@ export function StatRow({ items }: { items: { label: string; value: ReactNode; t
   return (
     <div className="grid gap-px overflow-hidden rounded-lg border border-line bg-line" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0,1fr))` }}>
       {items.map((i) => (
-        <div key={i.label} className="flex flex-col gap-0.5 bg-panel px-3 py-2.5">
-          <span className="text-[11px] font-medium text-subtle">{i.label}</span>
+        <div key={i.label} className="flex flex-col gap-0.5 bg-card px-3 py-2.5">
+          <span className="text-caption font-medium text-subtle">{i.label}</span>
           <span
             className={cx(
-              'font-mono text-[14px] tabular-nums',
+              'font-mono text-lead tabular-nums',
               i.tone === 'ok' ? 'text-ok' : i.tone === 'err' ? 'text-err' : i.tone === 'accent' ? 'text-accent' : 'text-fg',
             )}
           >
@@ -765,36 +823,23 @@ export function Workbench({
 /** Phone bottom sheet (drag handle, scrim, Android Back closes it). */
 export function BottomSheet({ open, onClose, title, children, testId }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; testId?: string }) {
   useBackHandler(open, onClose);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-  if (!open) return null;
-  // Portalled: module views animate with transforms, which would otherwise
-  // trap a fixed-position sheet inside the view and under the navigation.
-  return createPortal(
-    <div className="animate-fade-in fixed inset-0 z-[75] bg-black/45" onPointerDown={onClose}>
-      <div
-        role="dialog"
-        aria-label={typeof title === 'string' ? title : undefined}
-        data-testid={testId}
-        onPointerDown={(e) => e.stopPropagation()}
-        className="animate-sheet-up pb-safe absolute inset-x-0 bottom-0 flex max-h-[85vh] flex-col rounded-t-2xl border-t border-line bg-panel"
-      >
-        <span className="mx-auto mt-2 mb-1 block h-1 w-10 shrink-0 rounded-full bg-ink/20" />
-        <div className="flex shrink-0 items-center px-4">
-          <h2 className="flex-1 text-[15px] font-semibold">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="flex size-11 items-center justify-center rounded-xl text-muted">
-            <X className="size-5" />
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
-          <div className="flex flex-col gap-5">{children}</div>
-        </div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="animate-fade-in fixed inset-0 z-[75] bg-black/50" />
+        <Dialog.Content aria-describedby={undefined} data-testid={testId} className="mobile-touch animate-sheet-up pb-safe fixed inset-x-0 bottom-0 z-[76] flex max-h-[85vh] flex-col rounded-t-xl border-t border-line bg-card">
+          <span className="mx-auto mt-2 mb-1 block h-1 w-10 shrink-0 rounded-full bg-ink/20" />
+          <div className="flex shrink-0 items-center px-4">
+            <Dialog.Title className="flex-1 text-lead font-semibold">{title}</Dialog.Title>
+            <Dialog.Close aria-label="Close" className="flex size-11 items-center justify-center rounded-lg text-muted">
+              <X className="size-5" />
+            </Dialog.Close>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
+            <div className="flex flex-col gap-5">{children}</div>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
