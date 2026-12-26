@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ClipboardPaste, Copy, Download, Gauge, Loader2, Minimize2, Trash2 } from 'lucide-react';
-import { Badge, Button, cx, Dropzone, Field, Segmented, Slider, useToast } from '../../components/ui';
+import { HeaderAction, Badge, Button, cx, Dropzone, Field, Segmented, Slider, useToast } from '../../components/ui';
 import { useInbox } from '../../lib/inbox';
 import { useIntent, useNav } from '../../lib/nav';
 import { readClipboardImage } from '../../lib/clipboardImage';
@@ -138,7 +138,7 @@ export default function CompressToSize() {
     }
   };
 
-  const saved = src && result ? Math.max(0, Math.round((1 - result.bytes.length / src.file.size) * 100)) : 0;
+  const saved = src && result ? Math.round((1 - result.bytes.length / src.file.size) * 100) : 0;
   const fits = !!result && result.bytes.length <= kb * 1024;
 
   return (
@@ -160,15 +160,15 @@ export default function CompressToSize() {
             >
               Paste image
             </Button>
-            <p className="text-center text-[12px] text-subtle">Exam, college and job portals often cap uploads at 50, 100 or 200 KB. Pick a limit and get a file that's guaranteed to fit.</p>
+            <p className="text-center text-small text-subtle">Exam, college and job portals often cap uploads at 50, 100 or 200 KB. Pick a limit and get a file that's guaranteed to fit.</p>
           </div>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted">{src.file.name}</span>
+              <span className="min-w-0 flex-1 truncate text-body text-muted">{src.file.name}</span>
               {result && (
-                <span data-testid="saved-pill" className={cx('rounded-full px-2.5 py-1 font-mono text-[12px] font-semibold', fits ? 'bg-ok/15 text-ok' : 'bg-err/15 text-err')}>
-                  −{saved}% saved
+                <span data-testid="saved-pill" className={cx('rounded-md px-2 py-1 text-small font-medium tabular-nums', fits && saved < 0 ? 'bg-warn/15 text-warn' : fits ? 'bg-ok/15 text-ok' : 'bg-err/15 text-err')}>
+                  {saved > 0 ? `${saved}% smaller` : saved < 0 ? 'Larger than the original' : 'Same size'}
                 </span>
               )}
               <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} onClick={() => setSrc(null)}>
@@ -191,7 +191,7 @@ export default function CompressToSize() {
         )}
       </div>
 
-      <aside className="w-full shrink-0 border-t border-line bg-sunken p-4 md:w-[320px] md:overflow-y-auto md:border-t-0 md:border-l md:p-5">
+      <aside className="w-full shrink-0 border-t border-line bg-sidebar p-4 md:w-[320px] md:overflow-y-auto md:border-t-0 md:border-l md:p-5">
         <div className="flex flex-col gap-5">
           <Field label="Target size" hint="maximum">
             <div className="grid grid-cols-5 gap-1.5">
@@ -205,8 +205,8 @@ export default function CompressToSize() {
                     setKbText(String(p));
                   }}
                   className={cx(
-                    'h-9 rounded-lg border font-mono text-[12px] font-medium transition-colors max-md:h-11',
-                    kb === p ? 'border-accent/60 bg-accent/15 text-fg' : 'border-line bg-panel-2 text-muted hover:text-fg',
+                    'h-9 rounded-lg border font-mono text-small font-medium transition-colors max-md:h-11',
+                    kb === p ? 'border-accent/60 bg-accent/15 text-fg' : 'border-line bg-raised text-muted hover:text-fg',
                   )}
                 >
                   {p}
@@ -225,7 +225,7 @@ export default function CompressToSize() {
                   if (Number(v) >= 5) setKb(Number(v));
                 }}
               />
-              <span className="text-[12px] text-subtle">KB</span>
+              <span className="text-small text-subtle">KB</span>
             </div>
             <Slider min={10} max={1000} step={5} value={Math.min(1000, kb)} onChange={(v) => { setKb(v); setKbText(String(v)); }} format={(v) => `${v} KB`} label="Fine-tune" />
           </Field>
@@ -236,15 +236,17 @@ export default function CompressToSize() {
             <Segmented full size="sm" value={maxDim} onChange={setMaxDim} options={DIMS} />
           </Field>
           <div className="flex flex-col gap-2">
-            <Button variant="primary" size="lg" icon={<Download className="size-4" />} disabled={!result || !!busy} onClick={() => void save()}>
-              Save {result ? formatBytes(result.bytes.length) : ''}
-            </Button>
+            <HeaderAction inline>
+              <Button variant="primary" icon={<Download className="size-4" />} disabled={!result || !!busy} onClick={() => void save()}>
+                Save {result ? formatBytes(result.bytes.length) : ''}
+              </Button>
+            </HeaderAction>
             <Button size="lg" icon={copied ? <Check className="size-4" /> : <Copy className="size-4" />} disabled={!result || !!busy} onClick={() => void copy()}>
-              {copied ? 'Copied ✓' : 'Copy to Clipboard'}
+              {copied ? 'Copied' : 'Copy to Clipboard'}
             </Button>
             <ShareButton size="lg" disabled={!result || !!busy} file={async () => (result ? { name: outName, data: result.bytes, type: result.mime } : null)} />
           </div>
-          <p className="flex items-start gap-2 text-[11.5px] text-subtle">
+          <p className="flex items-start gap-2 text-small text-subtle">
             <Gauge className="mt-0.5 size-3.5 shrink-0" /> Quality is searched first; the photo is only scaled down when even low quality can't fit. EXIF and GPS are removed.
           </p>
         </div>
@@ -263,9 +265,9 @@ function Pane({ label, url, meta, size, busy, error, tone }: { label: string; ur
       </div>
       <div className="checker relative flex aspect-[4/3] items-center justify-center">
         {url && <img src={url} alt={label} className={cx('max-h-full max-w-full object-contain transition-opacity', busy && 'opacity-60')} />}
-        {error && <span className="absolute inset-x-4 rounded-lg bg-panel px-3 py-2 text-center text-[12px] text-err">{error}</span>}
+        {error && <span className="absolute inset-x-4 rounded-lg bg-card px-3 py-2 text-center text-small text-err">{error}</span>}
       </div>
-      <div className="truncate px-3 py-2 font-mono text-[11px] text-subtle">{meta || ' '}</div>
+      <div className="truncate px-3 py-2 font-mono text-caption text-subtle">{meta || ' '}</div>
     </div>
   );
 }

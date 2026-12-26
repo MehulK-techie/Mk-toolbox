@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Download, Minimize2 } from 'lucide-react';
-import { Button, cx, Field, Progress, StatRow, Switch, useToast } from '../../components/ui';
+import { Button, cx, Disclosure, Field, Progress, StatRow, Switch, useToast } from '../../components/ui';
+import { isCancelled, runTask } from '../../lib/activity';
 import { useIntent } from '../../lib/nav';
 import { errMsg, formatBytes, savings } from '../../lib/format';
 import { compressPdf, flattenPdf, PRESETS } from '../../lib/pdfCompress';
@@ -31,6 +32,7 @@ export default function CompressTool() {
   const [flatten, setFlatten] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [result, setResult] = useState<{ bytes: Uint8Array; note: string; key: string } | null>(null);
+  const [more, setMore] = useState(false);
   const pdf = state.pdf;
   const settingsKey = `${pdf?.name}|${pdf?.size}|${preset}|${grayscale}|${flatten}`;
 
@@ -49,45 +51,58 @@ export default function CompressTool() {
     setProgress(0);
     setResult(null);
     try {
-      if (preset === 'portal') {
-        // Step down until the file fits: balanced, strongest, then flattened pages.
-        const steps: { opts: (typeof PRESETS)['max']; flat: boolean }[] = [
-          { opts: { ...PRESETS.balanced, grayscale }, flat: flatten },
-          { opts: { ...PRESETS.max, grayscale }, flat: flatten },
-          { opts: { ...PRESETS.max, grayscale, dpi: 110 }, flat: true },
-          { opts: { ...PRESETS.max, grayscale, dpi: 85, quality: 0.4 }, flat: true },
-        ];
-        let best: Uint8Array = pdf.bytes;
-        for (let i = 0; i < steps.length; i++) {
-          const { opts, flat } = steps[i];
-          const tick = (p: number) => setProgress((i + p) / steps.length);
-          const bytes = flat ? await flattenPdf(pdf.bytes, opts, tick) : (await compressPdf(pdf.bytes, opts, tick)).bytes;
-          if (bytes.length < best.length) best = bytes;
-          if (best.length <= PORTAL_LIMIT) break;
-        }
-        const fits = best.length <= PORTAL_LIMIT;
-        setResult({
-          bytes: best,
-          note: fits ? `Fits under 2 MB (${formatBytes(best.length, 2)})` : `Got it down to ${formatBytes(best.length, 2)}, still above 2 MB. Try Split to upload it in parts`,
-          key: settingsKey,
-        });
-        return;
-      }
-      const opts = { ...PRESETS[preset], grayscale };
-      if (flatten) {
-        const bytes = await flattenPdf(pdf.bytes, opts, setProgress);
-        setResult({ bytes, note: `${pdf.pageCount} pages flattened at ${opts.dpi} DPI${grayscale ? ' in grayscale' : ''}`, key: settingsKey });
-      } else {
-        const r = await compressPdf(pdf.bytes, opts, setProgress);
-        setResult({
-          bytes: r.bytes,
-          note: r.images ? `${r.reencoded} of ${r.images} images re-encoded${grayscale ? ' to grayscale' : ''}` : 'No raster images found; only stream structure was optimized',
-          key: settingsKey,
-        });
-      }
+      await runTask(
+        { title: `Compress ${pdf.name}`, module: 'pdf', tool: 'compress' },
+        async (t) => {
+          const report = (p: number) => {
+            setProgress(p);
+            t.tick(p);
+          };
+          if (preset === 'portal') {
+            // Step down until the file fits: balanced, strongest, then flattened pages.
+            const steps: { opts: (typeof PRESETS)['max']; flat: boolean }[] = [
+              { opts: { ...PRESETS.balanced, grayscale }, flat: flatten },
+              { opts: { ...PRESETS.max, grayscale }, flat: flatten },
+              { opts: { ...PRESETS.max, grayscale, dpi: 110 }, flat: true },
+              { opts: { ...PRESETS.max, grayscale, dpi: 85, quality: 0.4 }, flat: true },
+            ];
+            let best: Uint8Array = pdf.bytes;
+            for (let i = 0; i < steps.length; i++) {
+              const { opts, flat } = steps[i];
+              const tick = (p: number) => report((i + p) / steps.length);
+              const bytes = flat ? await flattenPdf(pdf.bytes, opts, tick) : (await compressPdf(pdf.bytes, opts, tick)).bytes;
+              if (bytes.length < best.length) best = bytes;
+              if (best.length <= PORTAL_LIMIT) break;
+            }
+            const fits = best.length <= PORTAL_LIMIT;
+            setResult({
+              bytes: best,
+              note: fits ? `Fits under 2 MB (${formatBytes(best.length, 2)})` : `Got it down to ${formatBytes(best.length, 2)}, still above 2 MB. Try Split to upload it in parts`,
+              key: settingsKey,
+            });
+            return { size: best.length, message: `${savings(pdf.size, best.length)}, ready to save` };
+          }
+          const opts = { ...PRESETS[preset], grayscale };
+          if (flatten) {
+            const bytes = await flattenPdf(pdf.bytes, opts, report);
+            setResult({ bytes, note: `${pdf.pageCount} pages flattened at ${opts.dpi} DPI${grayscale ? ' in grayscale' : ''}`, key: settingsKey });
+            return { size: bytes.length, message: `${savings(pdf.size, bytes.length)}, ready to save` };
+          } else {
+            const r = await compressPdf(pdf.bytes, opts, report);
+            setResult({
+              bytes: r.bytes,
+              note: r.images ? `${r.reencoded} of ${r.images} images re-encoded${grayscale ? ' to grayscale' : ''}` : 'No raster images found; only stream structure was optimized',
+              key: settingsKey,
+            });
+            return { size: r.bytes.length, message: `${savings(pdf.size, r.bytes.length)}, ready to save` };
+          }
+        },
+        (r) => r,
+      );
     } catch (e) {
+      if (isCancelled(e)) return;
       const m = errMsg(e);
-      toast.error(/encrypted/i.test(m) ? 'This PDF is password-protected. Unlock it first in the Protect tab.' : m);
+      toast.error(/encrypted/i.test(m) ? 'This PDF is password-protected. Unlock it first in Protect & unlock.' : m);
     } finally {
       setProgress(null);
     }
@@ -124,14 +139,13 @@ export default function CompressTool() {
               {progress != null && (
                 <div className="flex flex-col gap-1.5">
                   <Progress value={progress * 100} />
-                  <span className="text-[11.5px] text-subtle">Processing… {Math.round(progress * 100)}%</span>
+                  <span className="text-small text-subtle">Processing… {Math.round(progress * 100)}%</span>
                 </div>
               )}
               {result && (
-                <div className="text-[12px] text-muted">
-                  {result.note}.{' '}
-                  {stale && <span className="text-warn">Settings changed since this run — compress again to apply them.</span>}
-                  {bigger && !stale && <span className="text-warn">The result isn’t smaller — this PDF is already well optimized. Try a stronger preset or flatten mode.</span>}
+                <div className="text-small text-muted">
+                  {result.note}. {stale && <span className="text-warn">Settings changed since this run, so compress again to apply them.</span>}
+                  {bigger && !stale && <span className="text-warn">The result isn't smaller: this PDF is already compact. Try a stronger goal, or flatten the pages.</span>}
                 </div>
               )}
               <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))' }}>
@@ -157,30 +171,34 @@ export default function CompressTool() {
                   aria-checked={preset === c.id}
                   data-testid={`pdf-preset-${c.id}`}
                   onClick={() => setPreset(c.id)}
-                  className={cx('flex flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors', preset === c.id ? 'border-accent/60 bg-accent/[0.07]' : 'border-line bg-panel hover:border-line-strong')}
+                  className={cx(
+                    'flex flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors',
+                    preset === c.id ? 'border-accent/60 bg-accent/[0.07]' : 'border-line bg-card hover:border-line-strong',
+                  )}
                 >
-                  <span className="text-[12.5px] font-medium">{c.title}</span>
-                  <span className="text-[11px] text-subtle">{c.sub}</span>
+                  <span className="text-body font-medium">{c.title}</span>
+                  <span className="text-caption text-subtle">{c.sub}</span>
                 </button>
               ))}
             </div>
           </Field>
-          <Switch
-            checked={grayscale}
-            onChange={(v) => {
-              setGrayscale(v);
-              if (v) setFlatten(true);
-            }}
-            label="Grayscale"
-            hint="Removes colour; pairs best with flatten"
+          <Disclosure label="Advanced options" open={more} onOpenChange={setMore} note={grayscale || flatten ? 'Changed' : undefined}>
+            <Switch
+              checked={grayscale}
+              onChange={(v) => {
+                setGrayscale(v);
+                if (v) setFlatten(true);
+              }}
+              label="Grayscale"
+              hint="Removes colour; pairs best with flatten"
+            />
+            <Switch checked={flatten} onChange={setFlatten} label="Flatten pages to images" hint="Shrinks the most, but text can no longer be selected" />
+          </Disclosure>
+          <ShareButton
+            size="lg"
+            disabled={!result}
+            file={async () => (pdf && result ? { name: `${safeFileName(stripExt(pdf.name))}-compressed.pdf`, data: result.bytes, type: 'application/pdf' } : null)}
           />
-          <Switch
-            checked={flatten}
-            onChange={setFlatten}
-            label="Flatten pages to images"
-            hint="Shrinks the most, but text can no longer be selected"
-          />
-          <ShareButton size="lg" disabled={!result} file={async () => (pdf && result ? { name: `${safeFileName(stripExt(pdf.name))}-compressed.pdf`, data: result.bytes, type: 'application/pdf' } : null)} />
         </>
       }
       action={

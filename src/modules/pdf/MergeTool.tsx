@@ -3,6 +3,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { degrees, PDFDocument } from '@cantoo/pdf-lib';
 import { CheckSquare, Combine, Copy, FileOutput, FilePlus2, RotateCcw, RotateCw, ScanSearch, Square, Trash2, X } from 'lucide-react';
 import { Badge, Button, Dropzone, Empty, StatRow, useToast } from '../../components/ui';
+import { isCancelled, runTask, saved } from '../../lib/activity';
 import { errMsg, formatBytes, uid } from '../../lib/format';
 import { closePdf, isPasswordError, isPdf, loadPdfLib, openPdfJs, PDF_FILTER, readFile, renderPage, savePdf } from '../../lib/pdf';
 import { revealPath, saveBytes } from '../../lib/tauri';
@@ -26,7 +27,7 @@ interface PageItem {
   rotation: number;
 }
 
-const COLORS = ['#818cf8', '#f5b544', '#4ade80', '#fbbf24', '#f472b6', '#fb923c', '#a78bfa', '#2dd4bf'];
+const COLORS = ['#6ea8fe', '#e0a84b', '#5fbf8a', '#d98a94', '#5fb8c4', '#d08a5a', '#9aa7bd', '#b9c46a'];
 
 export default function MergeTool() {
   const toast = useToast();
@@ -52,7 +53,7 @@ export default function MergeTool() {
         newDocs.push({ id, name: f.name, bytes, doc, color: COLORS[(docs.length + newDocs.length) % COLORS.length] });
         for (let i = 0; i < doc.numPages; i++) newPages.push({ key: uid('pg'), docId: id, index: i, rotation: 0 });
       } catch (e) {
-        toast.error(isPasswordError(e) ? `${f.name} is password-protected — unlock it first (Protect tab).` : `${f.name}: ${errMsg(e)}`);
+        toast.error(isPasswordError(e) ? `${f.name} is password-protected. Unlock it first in Protect & unlock.` : `${f.name}: ${errMsg(e)}`);
       }
     }
     if (!docs.length && newDocs.length === 1) setOutName(newDocs[0].name.replace(/\.pdf$/i, '') + '-edited.pdf');
@@ -143,29 +144,37 @@ export default function MergeTool() {
     if (!pages_.length) return;
     setBusy(true);
     try {
-      const out = await PDFDocument.create();
-      const srcCache = new Map<string, PDFDocument>();
-      for (const d of docs) if (pages_.some((p) => p.docId === d.id)) srcCache.set(d.id, await loadPdfLib(d.bytes));
-      // Copy all needed pages per source in one go, then add in final order.
-      const copied = new Map<string, Awaited<ReturnType<PDFDocument['copyPages']>>[number]>();
-      for (const [id, src] of srcCache) {
-        const mine = pages_.filter((p) => p.docId === id);
-        const res = await out.copyPages(src, mine.map((p) => p.index));
-        mine.forEach((p, i) => copied.set(p.key, res[i]));
-      }
-      for (const p of pages_) {
-        const page = copied.get(p.key)!;
-        if (p.rotation) page.setRotation(degrees((page.getRotation().angle + p.rotation) % 360));
-        out.addPage(page);
-      }
-      out.setProducer('MK Toolbox');
-      out.setCreator('MK Toolbox');
-      const bytes = await savePdf(out);
-      const base = outName.replace(/\.pdf$/i, '') || 'document';
-      const path = await saveBytes(only ? `${base}-extract.pdf` : `${base}.pdf`, bytes, PDF_FILTER);
-      if (path) toast.ok(`Saved ${pages_.length} page${pages_.length === 1 ? '' : 's'} · ${formatBytes(bytes.length)}`, { label: 'Show', run: () => void revealPath(path) });
+      await runTask(
+        { title: `Export ${pages_.length} pages`, module: 'pdf', tool: 'merge' },
+        async ({ tick }) => {
+          const out = await PDFDocument.create();
+          const srcCache = new Map<string, PDFDocument>();
+          for (const d of docs) if (pages_.some((p) => p.docId === d.id)) srcCache.set(d.id, await loadPdfLib(d.bytes));
+          // Copy all needed pages per source in one go, then add in final order.
+          const copied = new Map<string, Awaited<ReturnType<PDFDocument['copyPages']>>[number]>();
+          for (const [id, src] of srcCache) {
+            const mine = pages_.filter((p) => p.docId === id);
+            const res = await out.copyPages(src, mine.map((p) => p.index));
+            mine.forEach((p, i) => copied.set(p.key, res[i]));
+          }
+          for (const p of pages_) {
+            const page = copied.get(p.key)!;
+            if (p.rotation) page.setRotation(degrees((page.getRotation().angle + p.rotation) % 360));
+            out.addPage(page);
+          }
+          out.setProducer('MK Toolbox');
+          out.setCreator('MK Toolbox');
+          const bytes = await savePdf(out);
+          const base = outName.replace(/\.pdf$/i, '') || 'document';
+          tick(null, 'Choose where to save');
+          const path = await saveBytes(only ? `${base}-extract.pdf` : `${base}.pdf`, bytes, PDF_FILTER);
+          if (path) toast.ok(`Saved ${pages_.length} page${pages_.length === 1 ? '' : 's'} · ${formatBytes(bytes.length)}`, { label: 'Show', run: () => void revealPath(path) });
+          return saved(path, bytes.length);
+        },
+        (r) => r,
+      );
     } catch (e) {
-      toast.error(`Export failed: ${errMsg(e)}`);
+      if (!isCancelled(e)) toast.error(`Export failed: ${errMsg(e)}`);
     } finally {
       setBusy(false);
     }
@@ -179,15 +188,15 @@ export default function MergeTool() {
       ready={docs.length > 0}
       main={
         docs.length === 0 ? (
-          <Dropzone accept=".pdf,application/pdf" onFiles={(f) => void addFiles(f)} title="Drop PDFs to merge" subtitle="Add as many as you like — pages can be reordered afterwards" />
+          <Dropzone accept=".pdf,application/pdf" onFiles={(f) => void addFiles(f)} title="Drop PDFs to merge" subtitle="Add as many as you like. Pages can be reordered afterwards" />
         ) : (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2">
               {docs.map((d) => (
-                <span key={d.id} className="inline-flex h-7 items-center gap-2 rounded-lg border border-line bg-panel pr-1 pl-2.5 text-[12px]">
+                <span key={d.id} className="inline-flex h-7 items-center gap-2 rounded-lg border border-line bg-card pr-1 pl-2.5 text-small">
                   <span className="size-2 rounded-full" style={{ background: d.color }} />
                   <span className="max-w-[220px] truncate">{d.name}</span>
-                  <span className="font-mono text-[11px] text-subtle">{d.doc.numPages}p</span>
+                  <span className="font-mono text-caption text-subtle">{d.doc.numPages}p</span>
                   <button type="button" className="rounded p-0.5 text-subtle hover:bg-ink/10 hover:text-fg" onClick={() => removeDoc(d.id)} title="Remove file">
                     <X className="size-3" />
                   </button>
@@ -197,7 +206,7 @@ export default function MergeTool() {
             </div>
 
             {pages.length > 0 && (
-              <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-panel-2/95 px-2 py-1.5 backdrop-blur">
+              <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-1.5 rounded-lg border border-line bg-raised px-2 py-1.5 backdrop-blur">
                 <Button
                   size="sm"
                   variant="ghost"
@@ -227,7 +236,7 @@ export default function MergeTool() {
                   </Button>
                 )}
                 <span className="ml-auto flex items-center gap-1">
-                  <span className="hidden text-[11.5px] text-subtle sm:inline">Rotate all</span>
+                  <span className="hidden text-small text-subtle sm:inline">Rotate all</span>
                   <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} onClick={() => rotate('all', -90)} aria-label="Rotate all left" title="Rotate every page 90° left" />
                   <Button size="sm" variant="ghost" icon={<RotateCw className="size-3.5" />} onClick={() => rotate('all', 90)} aria-label="Rotate all right" title="Rotate every page 90° right" />
                 </span>
@@ -265,13 +274,13 @@ export default function MergeTool() {
               />
             )}
 
-            {pages.length > 0 && !mobile && (
+            {sel.length > 0 && !mobile && (
               <div className="pointer-events-none sticky bottom-3 z-20 mt-2 flex justify-center">
                 <div
                   data-testid="pdf-actionbar"
-                  className="pointer-events-auto flex max-w-full animate-spring-in items-center gap-2 rounded-2xl border border-line bg-panel-2/95 py-1.5 pr-1.5 pl-3.5 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.6)] backdrop-blur"
+                  className="pointer-events-auto flex max-w-full items-center gap-2 rounded-lg border border-line bg-raised py-1.5 pr-1.5 pl-3.5 shadow-pop"
                 >
-                  <span className="truncate text-[12px] text-muted">
+                  <span className="truncate text-small text-muted">
                     <span className="font-mono text-fg">{pages.length}</span> pages
                     {sel.length > 0 && (
                       <>
@@ -286,9 +295,6 @@ export default function MergeTool() {
                       <span className="sm:hidden">Extract</span>
                     </Button>
                   )}
-                  <Button size="sm" variant="primary" icon={<Combine className="size-3.5" />} loading={busy} onClick={() => void exportPdf()} data-testid="pdf-export">
-                    Export
-                  </Button>
                 </div>
               </div>
             )}
@@ -312,7 +318,7 @@ export default function MergeTool() {
               Clear all
             </Button>
           )}
-          <div className="flex flex-col gap-1.5 text-[11.5px] leading-relaxed text-subtle">
+          <div className="flex flex-col gap-1.5 text-small leading-relaxed text-subtle">
             <span className="label mb-0.5">Tips</span>
             <span>Drag pages to reorder, even between files, or tap the #number to jump a page to any position. Click to select, {MOD}/Shift-click for more, then rotate, duplicate or delete them together. Dragging a selected page moves the whole selection.</span>
             <span>“Find blank pages” selects scanner blanks and separator sheets so you can delete them in one click.</span>

@@ -62,6 +62,9 @@ against them.
 | [Lucide](https://github.com/lucide-icons/lucide) (`lucide-react`) | ISC | Icons |
 | [Fontsource](https://github.com/fontsource/fontsource) packages | MIT (packaging) | Bundling the UI fonts offline |
 | [React](https://github.com/facebook/react) | MIT | UI |
+| [Radix UI](https://github.com/radix-ui/primitives) (`radix-ui`) | MIT | Accessible dialogs, menus, tabs, switches |
+| [Zod](https://github.com/colinhacks/zod) | MIT | Checking saved settings and history |
+| [buffer](https://github.com/feross/buffer) | MIT | Needed by the OCR worker |
 | [Tauri](https://github.com/tauri-apps/tauri) and its plugins | MIT or Apache-2.0 | Desktop / Android shell |
 | [reqwest](https://github.com/seanmonstar/reqwest), [tokio](https://github.com/tokio-rs/tokio), [serde](https://github.com/serde-rs/serde), [rustls](https://github.com/rustls/rustls) and other Rust crates | MIT and/or Apache-2.0 (ring: ISC-style + OpenSSL) | Rust backend |
 

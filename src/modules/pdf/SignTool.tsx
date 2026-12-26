@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { degrees, rgb, StandardFonts } from '@cantoo/pdf-lib';
 import { Eraser, Hash, ImageUp, PenLine, Square, Stamp } from 'lucide-react';
-import { Button, cx, Field, Segmented, Slider, Spinner, Switch, useToast } from '../../components/ui';
+import { HeaderAction, Button, cx, Field, Segmented, Slider, Spinner, Switch, useToast } from '../../components/ui';
+import { isCancelled, runTask, saved } from '../../lib/activity';
 import { useIntent } from '../../lib/nav';
 import { errMsg, formatBytes } from '../../lib/format';
 import { canvasToBytes, loadPdfLib, parseRanges, PDF_FILTER, savePdf } from '../../lib/pdf';
@@ -146,63 +147,72 @@ function Watermark({ state }: { state: ReturnType<typeof usePdfFile> }) {
     if (!pdf || (kind === 'text' ? !text.trim() : !mark)) return;
     setBusy(true);
     try {
-      const doc = await loadPdfLib(pdf.bytes, { password: pdf.password });
-      if (kind === 'image' && mark) {
-        const image = mark.png ? await doc.embedPng(mark.bytes) : await doc.embedJpg(mark.bytes);
-        const targets = pages === 'all' ? doc.getPageIndices() : parseRanges(range, doc.getPageCount()).flat();
-        for (const i of targets) {
-          const page = doc.getPage(i);
-          const box = page.getCropBox();
-          const theta = Number(angle) + page.getRotation().angle;
-          const rad = (theta * Math.PI) / 180;
-          const w = (box.width * imgWidth) / 100;
-          const h = w / mark.aspect;
-          const stamp = (cx: number, cy: number) => {
-            const x = cx - ((w / 2) * Math.cos(rad) - (h / 2) * Math.sin(rad));
-            const y = cy - ((w / 2) * Math.sin(rad) + (h / 2) * Math.cos(rad));
-            page.drawImage(image, { x, y, width: w, height: h, opacity: opacity / 100, rotate: degrees(theta) });
-          };
-          if (tiled) {
-            const step = Math.max(w, h) * 1.4;
-            for (let y = box.y + step / 2; y < box.y + box.height + step; y += step) for (let x = box.x + step / 2; x < box.x + box.width + step; x += step) stamp(x, y);
-          } else stamp(box.x + box.width / 2, box.y + box.height / 2);
-        }
-        const bytes = await savePdf(doc);
-        const path = await saveBytes(`${safeFileName(stripExt(pdf.name))}-watermarked.pdf`, bytes, PDF_FILTER);
-        if (path) toast.ok(`Watermarked ${targets.length} page(s) · ${formatBytes(bytes.length)}`, { label: 'Show', run: () => void revealPath(path) });
-        return;
-      }
-      const font = await doc.embedFont(StandardFonts.HelveticaBold);
-      const targets = pages === 'all' ? doc.getPageIndices() : parseRanges(range, doc.getPageCount()).flat();
-      const { r, g, b } = hexToRgb(color);
-      let width: number;
-      try {
-        width = font.widthOfTextAtSize(text, size);
-      } catch {
-        throw new Error('Watermark text must use Latin characters (standard PDF fonts).');
-      }
-      for (const i of targets) {
-        const page = doc.getPage(i);
-        const box = page.getCropBox();
-        const theta = Number(angle) + page.getRotation().angle;
-        const rad = (theta * Math.PI) / 180;
-        const capH = font.heightAtSize(size, { descender: false }) * 0.7;
-        const stamp = (cx: number, cy: number) => {
-          const x = cx - ((width / 2) * Math.cos(rad) - (capH / 2) * Math.sin(rad));
-          const y = cy - ((width / 2) * Math.sin(rad) + (capH / 2) * Math.cos(rad));
-          page.drawText(text, { x, y, size, font, color: rgb(r, g, b), opacity: opacity / 100, rotate: degrees(theta) });
-        };
-        if (tiled) {
-          const step = Math.max(size * 2.2, width + size);
-          for (let y = box.y; y < box.y + box.height + step; y += step * 0.75)
-            for (let x = box.x + (Math.round((y - box.y) / (step * 0.75)) % 2 ? step / 2 : 0); x < box.x + box.width + step; x += step) stamp(x, y);
-        } else stamp(box.x + box.width / 2, box.y + box.height / 2);
-      }
-      const bytes = await savePdf(doc);
-      const path = await saveBytes(`${safeFileName(stripExt(pdf.name))}-watermarked.pdf`, bytes, PDF_FILTER);
-      if (path) toast.ok(`Watermarked ${targets.length} page(s) · ${formatBytes(bytes.length)}`, { label: 'Show', run: () => void revealPath(path) });
+      await runTask(
+        { title: `Watermark ${pdf.name}`, module: 'pdf', tool: 'sign' },
+        async ({ tick }) => {
+          const doc = await loadPdfLib(pdf.bytes, { password: pdf.password });
+          if (kind === 'image' && mark) {
+            const image = mark.png ? await doc.embedPng(mark.bytes) : await doc.embedJpg(mark.bytes);
+            const targets = pages === 'all' ? doc.getPageIndices() : parseRanges(range, doc.getPageCount()).flat();
+            for (const i of targets) {
+              const page = doc.getPage(i);
+              const box = page.getCropBox();
+              const theta = Number(angle) + page.getRotation().angle;
+              const rad = (theta * Math.PI) / 180;
+              const w = (box.width * imgWidth) / 100;
+              const h = w / mark.aspect;
+              const stamp = (cx: number, cy: number) => {
+                const x = cx - ((w / 2) * Math.cos(rad) - (h / 2) * Math.sin(rad));
+                const y = cy - ((w / 2) * Math.sin(rad) + (h / 2) * Math.cos(rad));
+                page.drawImage(image, { x, y, width: w, height: h, opacity: opacity / 100, rotate: degrees(theta) });
+              };
+              if (tiled) {
+                const step = Math.max(w, h) * 1.4;
+                for (let y = box.y + step / 2; y < box.y + box.height + step; y += step) for (let x = box.x + step / 2; x < box.x + box.width + step; x += step) stamp(x, y);
+              } else stamp(box.x + box.width / 2, box.y + box.height / 2);
+            }
+            const bytes = await savePdf(doc);
+            tick(null, 'Choose where to save');
+            const path = await saveBytes(`${safeFileName(stripExt(pdf.name))}-watermarked.pdf`, bytes, PDF_FILTER);
+            if (path) toast.ok(`Watermarked ${targets.length} page(s) · ${formatBytes(bytes.length)}`, { label: 'Show', run: () => void revealPath(path) });
+            return saved(path, bytes.length);
+          }
+          const font = await doc.embedFont(StandardFonts.HelveticaBold);
+          const targets = pages === 'all' ? doc.getPageIndices() : parseRanges(range, doc.getPageCount()).flat();
+          const { r, g, b } = hexToRgb(color);
+          let width: number;
+          try {
+            width = font.widthOfTextAtSize(text, size);
+          } catch {
+            throw new Error('Watermark text must use Latin characters (standard PDF fonts).');
+          }
+          for (const i of targets) {
+            const page = doc.getPage(i);
+            const box = page.getCropBox();
+            const theta = Number(angle) + page.getRotation().angle;
+            const rad = (theta * Math.PI) / 180;
+            const capH = font.heightAtSize(size, { descender: false }) * 0.7;
+            const stamp = (cx: number, cy: number) => {
+              const x = cx - ((width / 2) * Math.cos(rad) - (capH / 2) * Math.sin(rad));
+              const y = cy - ((width / 2) * Math.sin(rad) + (capH / 2) * Math.cos(rad));
+              page.drawText(text, { x, y, size, font, color: rgb(r, g, b), opacity: opacity / 100, rotate: degrees(theta) });
+            };
+            if (tiled) {
+              const step = Math.max(size * 2.2, width + size);
+              for (let y = box.y; y < box.y + box.height + step; y += step * 0.75)
+                for (let x = box.x + (Math.round((y - box.y) / (step * 0.75)) % 2 ? step / 2 : 0); x < box.x + box.width + step; x += step) stamp(x, y);
+            } else stamp(box.x + box.width / 2, box.y + box.height / 2);
+          }
+          const bytes = await savePdf(doc);
+          tick(null, 'Choose where to save');
+          const path = await saveBytes(`${safeFileName(stripExt(pdf.name))}-watermarked.pdf`, bytes, PDF_FILTER);
+          if (path) toast.ok(`Watermarked ${targets.length} page(s) · ${formatBytes(bytes.length)}`, { label: 'Show', run: () => void revealPath(path) });
+          return saved(path, bytes.length);
+        },
+        (r) => r,
+      );
     } catch (e) {
-      toast.error(errMsg(e));
+      if (!isCancelled(e)) toast.error(errMsg(e));
     } finally {
       setBusy(false);
     }
@@ -248,7 +258,7 @@ function Watermark({ state }: { state: ReturnType<typeof usePdfFile> }) {
             </Field>
           ) : (
             <Field label="Image" hint="PNG keeps transparency">
-              <label className="flex h-10 cursor-default items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-panel-2 text-[12.5px] text-muted hover:text-fg">
+              <label className="flex h-10 cursor-default items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-raised text-body text-muted hover:text-fg">
                 {mark ? <img src={mark.img.src} alt="" className="h-7 max-w-24 object-contain" /> : <ImageUp className="size-4" />}
                 {mark ? 'Change image' : 'Choose PNG / JPG'}
                 <input
@@ -313,9 +323,11 @@ function Watermark({ state }: { state: ReturnType<typeof usePdfFile> }) {
             />
             {pages === 'range' && <input className="input font-mono" value={range} onChange={(e) => setRange(e.target.value)} placeholder="1-3, 5" />}
           </Field>
-          <Button variant="primary" size="lg" icon={<Stamp className="size-4" />} disabled={!pdf || !text.trim()} loading={busy} onClick={() => void apply()}>
-            Apply &amp; save
-          </Button>
+          <HeaderAction inline>
+            <Button variant="primary" icon={<Stamp className="size-4" />} disabled={!pdf || !text.trim()} loading={busy} onClick={() => void apply()}>
+              Apply &amp; save
+            </Button>
+          </HeaderAction>
         </>
       }
     />
@@ -434,7 +446,7 @@ function SignaturePad({ onChange }: { onChange: (canvas: HTMLCanvasElement | nul
           }}
         />
         <div className="pointer-events-none absolute right-6 bottom-[22%] left-6 border-b border-dashed border-slate-300" />
-        <span className="pointer-events-none absolute bottom-2 left-3 text-[10px] text-slate-400">Sign above the line</span>
+        <span className="pointer-events-none absolute bottom-2 left-3 text-caption text-slate-400">Sign above the line</span>
       </div>
       <div className="flex items-center gap-3">
         {['#0f172a', '#1d4ed8', '#7c2d12'].map((c) => (
@@ -511,29 +523,37 @@ function Sign({ state }: { state: ReturnType<typeof usePdfFile> }) {
     if (!pdf || !sig || !box || !view) return;
     setBusy(true);
     try {
-      const doc = await loadPdfLib(pdf.bytes, { password: pdf.password });
-      const img = await doc.embedPng(sig.png);
-      // Box as fractions of the previewed page, so it maps onto any page.
-      const fx = box.x / view.w,
-        fy = box.y / view.h,
-        fw = box.w / view.w,
-        fh = box.h / view.h;
-      const targets = allPages ? doc.getPageIndices() : [pageNo - 1];
-      for (const i of targets) {
-        const vp = (await pdf.doc.getPage(i + 1)).getViewport({ scale: 1 });
-        const [blx, bly] = vp.convertToPdfPoint(fx * vp.width, (fy + fh) * vp.height);
-        const [brx, bry] = vp.convertToPdfPoint((fx + fw) * vp.width, (fy + fh) * vp.height);
-        const [tlx, tly] = vp.convertToPdfPoint(fx * vp.width, fy * vp.height);
-        const width = Math.hypot(brx - blx, bry - bly);
-        const height = Math.hypot(tlx - blx, tly - bly);
-        const rot = (Math.atan2(bry - bly, brx - blx) * 180) / Math.PI;
-        doc.getPage(i).drawImage(img, { x: blx, y: bly, width, height, rotate: degrees(rot) });
-      }
-      const bytes = await savePdf(doc);
-      const path = await saveBytes(`${safeFileName(stripExt(pdf.name))}-signed.pdf`, bytes, PDF_FILTER);
-      if (path) toast.ok(`Signed ${targets.length} page(s)`, { label: 'Show', run: () => void revealPath(path) });
+      await runTask(
+        { title: `Sign ${pdf.name}`, module: 'pdf', tool: 'sign' },
+        async ({ tick }) => {
+          const doc = await loadPdfLib(pdf.bytes, { password: pdf.password });
+          const img = await doc.embedPng(sig.png);
+          // Box as fractions of the previewed page, so it maps onto any page.
+          const fx = box.x / view.w,
+            fy = box.y / view.h,
+            fw = box.w / view.w,
+            fh = box.h / view.h;
+          const targets = allPages ? doc.getPageIndices() : [pageNo - 1];
+          for (const i of targets) {
+            const vp = (await pdf.doc.getPage(i + 1)).getViewport({ scale: 1 });
+            const [blx, bly] = vp.convertToPdfPoint(fx * vp.width, (fy + fh) * vp.height);
+            const [brx, bry] = vp.convertToPdfPoint((fx + fw) * vp.width, (fy + fh) * vp.height);
+            const [tlx, tly] = vp.convertToPdfPoint(fx * vp.width, fy * vp.height);
+            const width = Math.hypot(brx - blx, bry - bly);
+            const height = Math.hypot(tlx - blx, tly - bly);
+            const rot = (Math.atan2(bry - bly, brx - blx) * 180) / Math.PI;
+            doc.getPage(i).drawImage(img, { x: blx, y: bly, width, height, rotate: degrees(rot) });
+          }
+          const bytes = await savePdf(doc);
+          tick(null, 'Choose where to save');
+          const path = await saveBytes(`${safeFileName(stripExt(pdf.name))}-signed.pdf`, bytes, PDF_FILTER);
+          if (path) toast.ok(`Signed ${targets.length} page(s)`, { label: 'Show', run: () => void revealPath(path) });
+          return saved(path, bytes.length);
+        },
+        (r) => r,
+      );
     } catch (e) {
-      toast.error(errMsg(e));
+      if (!isCancelled(e)) toast.error(errMsg(e));
     } finally {
       setBusy(false);
     }
@@ -620,10 +640,12 @@ function Sign({ state }: { state: ReturnType<typeof usePdfFile> }) {
             </div>
           )}
           <Switch checked={allPages} onChange={setAllPages} label="Place on every page" hint="Same position on each page" />
-          <p className="text-[11.5px] text-subtle">Drag the signature on the page to position it; drag the corner to resize.</p>
-          <Button variant="primary" size="lg" icon={<PenLine className="size-4" />} disabled={!pdf || !sig} loading={busy} onClick={() => void apply()}>
-            Sign &amp; save
-          </Button>
+          <p className="text-small text-subtle">Drag the signature on the page to position it; drag the corner to resize.</p>
+          <HeaderAction inline>
+            <Button variant="primary" icon={<PenLine className="size-4" />} disabled={!pdf || !sig} loading={busy} onClick={() => void apply()}>
+              Sign &amp; save
+            </Button>
+          </HeaderAction>
         </>
       }
     />

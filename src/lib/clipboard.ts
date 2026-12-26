@@ -8,6 +8,7 @@ import { useSyncExternalStore } from 'react';
 import { readImage, readText, writeImage } from '@tauri-apps/plugin-clipboard-manager';
 import { Image } from '@tauri-apps/api/image';
 import { rgbaToPng } from './clipboardImage';
+import { clipList, readLocal } from './schema';
 import { copyListeners, isTauri } from './tauri';
 
 export type ClipKind = 'url' | 'json' | 'jwt' | 'base64' | 'color' | 'text' | 'image';
@@ -95,8 +96,7 @@ interface State {
 function loadItems(): ClipItem[] {
   try {
     if (localStorage.getItem(PERSIST_KEY) === '0') return [];
-    const v = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
-    return Array.isArray(v) ? v.slice(0, LIMIT) : [];
+    return readLocal(HISTORY_KEY, clipList, []);
   } catch {
     return [];
   }

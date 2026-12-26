@@ -2,6 +2,7 @@
 // can reopen them in one tap. Kept in localStorage (paths and names only).
 import { useSyncExternalStore } from 'react';
 import type { Intent, ModuleId } from './nav';
+import { readLocal, recentList } from './schema';
 
 export type RecentKind = 'pdf' | 'video' | 'audio' | 'image' | 'text' | 'file';
 
@@ -22,14 +23,7 @@ const KEY = 'mk.recent';
 const MAX = 24;
 const listeners = new Set<() => void>();
 
-function load(): RecentItem[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) || '[]');
-    return Array.isArray(v) ? (v as RecentItem[]).slice(0, MAX) : [];
-  } catch {
-    return [];
-  }
-}
+const load = (): RecentItem[] => readLocal(KEY, recentList, []);
 
 let items: RecentItem[] = typeof localStorage !== 'undefined' ? load() : [];
 

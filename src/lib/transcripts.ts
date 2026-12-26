@@ -6,7 +6,9 @@
 // segments while it works.
 import { useSyncExternalStore } from 'react';
 import { parseCaptions, type Cue } from './captions';
-import { baseName, fileToTempPath, invoke, onEvent } from './tauri';
+import { beginTask, endTask, updateTask } from './activity';
+import { readLocal, z } from './schema';
+import { baseName, fileToTempPath, invoke, onEvent, releaseTemp } from './tauri';
 import { errMsg, uid } from './format';
 import { getEnginePrefs, refreshWhisper } from './whisper';
 
@@ -54,14 +56,8 @@ export interface Prefs {
   quality: Quality;
   language: Language;
 }
-function loadPrefs(): Prefs {
-  try {
-    const p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
-    return { quality: p.quality === 'accurate' ? 'accurate' : 'fast', language: p.language === 'en' || p.language === 'hi' ? p.language : 'auto' };
-  } catch {
-    return { quality: 'fast', language: 'auto' };
-  }
-}
+const prefShape = z.object({ quality: z.catch(z.enum(['fast', 'accurate']), 'fast'), language: z.catch(z.enum(['auto', 'en', 'hi']), 'auto') });
+const loadPrefs = (): Prefs => readLocal(PREF_KEY, prefShape, { quality: 'fast', language: 'auto' });
 
 let jobs: TranscriptJob[] = [];
 let prefs: Prefs = typeof localStorage !== 'undefined' ? loadPrefs() : { quality: 'fast', language: 'auto' };
@@ -165,6 +161,9 @@ function listen() {
       ...(e.device ? { device: e.device } : {}),
     });
   });
+  void onEvent<ProgressEv>('transcribe-progress', (e) => {
+    updateTask(e.id, { percent: e.percent, detail: { starting: 'Starting', audio: 'Preparing audio', model: 'Downloading the speech model', loading: 'Loading the speech model', transcribing: 'Transcribing' }[e.stage] });
+  });
   void onEvent<SegmentEv>('transcribe-segment', (e) => {
     const id = jobOf(e.id);
     const j = jobs.find((x) => x.id === id);
@@ -186,6 +185,19 @@ interface TranscriptResult {
 /** Run one transcription through the Rust engine (Transcript Maker and Reel Visualizer). */
 export async function transcribe(rustId: string, path: string, quality: Quality, language: Language) {
   listen();
+  const id = beginTask({ id: rustId, title: `Transcribe ${baseName(path)}`, module: 'transcript', cancel: () => void invoke('cancel_job', { id: rustId }) });
+  try {
+    const r = await runEngine(rustId, path, quality, language);
+    endTask(id, { status: 'done', message: r.cues.length ? undefined : 'No speech was found', copy: r.cues.map((c) => c.text).join('\n') || undefined });
+    return r;
+  } catch (e) {
+    const m = errMsg(e);
+    endTask(id, m === 'Cancelled' ? { status: 'cancelled' } : { status: 'error', message: m });
+    throw e;
+  }
+}
+
+async function runEngine(rustId: string, path: string, quality: Quality, language: Language) {
   const prefs = getEnginePrefs();
   const res = await invoke<TranscriptResult>('transcribe_media', {
     req: { id: rustId, path, model: null, quality, language: language === 'auto' ? null : language, engine: prefs.engine, gpu: prefs.gpu },
@@ -200,12 +212,12 @@ async function pump() {
   try {
     for (let next = jobs.find((j) => j.status === 'queued'); next; next = jobs.find((j) => j.status === 'queued')) {
       const j = next;
+      let stagedPath: string | undefined;
       patch(j.id, { status: 'processing', startedAt: Date.now(), stage: 'starting', percent: null, cues: [], device: undefined, model: undefined });
       try {
         let path = j.path;
         if (!path && j.file) {
-          path = await fileToTempPath(j.file);
-          patch(j.id, { path });
+          path = stagedPath = await fileToTempPath(j.file);
           void probe(j.id, path);
         }
         if (!path) throw new Error('No file to transcribe');
@@ -214,7 +226,10 @@ async function pump() {
         patch(j.id, { status: 'done', cues: res.cues, engine: res.engine, device: res.device ?? undefined, detected: res.language ?? undefined, took: res.elapsedMs / 1000, file: undefined, stage: undefined });
       } catch (e) {
         const m = errMsg(e);
-        patch(j.id, { status: 'error', error: m === 'Cancelled' ? 'Cancelled' : m, stage: undefined });
+        patch(j.id, { status: 'error', error: m, stage: undefined });
+      } finally {
+        // The scratch copy of a dropped file is no longer needed (Retry makes a new one).
+        releaseTemp(stagedPath);
       }
     }
   } finally {

@@ -166,7 +166,7 @@ export default function ConvertTool() {
             </div>
           </div>
           {shown.error ? (
-            <div className="selectable rounded-lg border border-err/25 bg-err/[0.06] p-3 font-mono text-[12px] text-err">{shown.error}</div>
+            <div className="selectable rounded-lg border border-err/25 bg-err/[0.06] p-3 font-mono text-small text-err">{shown.error}</div>
           ) : (
             <textarea className="textarea min-h-0 flex-1 text-muted" readOnly value={shown.text} spellCheck={false} />
           )}

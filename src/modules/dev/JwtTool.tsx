@@ -72,7 +72,7 @@ export default function JwtTool() {
     <div className="flex-1 overflow-y-auto p-6">
       <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
         <div className="flex flex-col gap-4">
-          <Field label="JWT" hint="Decoded locally — never sent anywhere">
+          <Field label="JWT" hint="Decoded locally, never sent anywhere">
             <textarea
               className="textarea h-28 break-all"
               value={token}
@@ -106,7 +106,7 @@ export default function JwtTool() {
                     {TIME_CLAIMS.filter((c) => typeof decoded.payload.json![c] === 'number').map((c) => {
                       const v = decoded.payload.json![c] as number;
                       return (
-                        <div key={c} className="flex items-center gap-3 px-4 py-2 text-[12px]">
+                        <div key={c} className="flex items-center gap-3 px-4 py-2 text-small">
                           <Clock className="size-3.5 text-subtle" />
                           <span className="w-16 font-mono text-muted">{c}</span>
                           <span className="font-mono">{v}</span>
@@ -114,13 +114,13 @@ export default function JwtTool() {
                         </div>
                       );
                     })}
-                    {!TIME_CLAIMS.some((c) => typeof decoded.payload.json![c] === 'number') && <div className="px-4 py-3 text-[12px] text-subtle">No exp / iat / nbf claims</div>}
+                    {!TIME_CLAIMS.some((c) => typeof decoded.payload.json![c] === 'number') && <div className="px-4 py-3 text-small text-subtle">No exp / iat / nbf claims</div>}
                   </div>
                 </Panel>
               )}
               <Panel title="Signature" actions={decoded.sig && <CopyButton text={hex(b64urlToBytes(decoded.sig))} label="Copy hex" />}>
                 <div className="flex flex-col gap-3 p-4">
-                  <div className="selectable font-mono text-[11.5px] break-all text-muted">{decoded.sig || '(empty)'}</div>
+                  <div className="selectable font-mono text-small break-all text-muted">{decoded.sig || '(empty)'}</div>
                   <div className="flex gap-2">
                     <input className="input font-mono" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="HMAC secret to verify (HS256/384/512)" />
                     <Button onClick={() => void doVerify()} disabled={!secret}>
@@ -128,21 +128,21 @@ export default function JwtTool() {
                     </Button>
                   </div>
                   {verify === 'valid' && (
-                    <span className="flex items-center gap-1.5 text-[12px] text-ok">
+                    <span className="flex items-center gap-1.5 text-small text-ok">
                       <CheckCircle2 className="size-3.5" /> Signature verified
                     </span>
                   )}
                   {verify === 'invalid' && (
-                    <span className="flex items-center gap-1.5 text-[12px] text-err">
+                    <span className="flex items-center gap-1.5 text-small text-err">
                       <XCircle className="size-3.5" /> Invalid signature
                     </span>
                   )}
-                  {verify === 'unsupported' && <span className="text-[12px] text-warn">Only HMAC (HS*) tokens can be verified with a shared secret.</span>}
+                  {verify === 'unsupported' && <span className="text-small text-warn">Only HMAC (HS*) tokens can be verified with a shared secret.</span>}
                 </div>
               </Panel>
             </>
           ) : (
-            token.trim() && <div className="text-[12px] text-err">A JWT has three dot-separated parts.</div>
+            token.trim() && <div className="text-small text-err">A JWT has three dot-separated parts.</div>
           )}
         </div>
         <Generators />
@@ -156,9 +156,9 @@ function JsonPanel({ title, part }: { title: string; part: { json?: Record<strin
   return (
     <Panel title={title} actions={<CopyButton text={text} />}>
       {part.error ? (
-        <div className="p-4 text-[12px] text-err">{part.error}</div>
+        <div className="p-4 text-small text-err">{part.error}</div>
       ) : (
-        <pre className="selectable max-h-80 overflow-auto p-4 font-mono text-[12px] leading-relaxed text-fg">{text}</pre>
+        <pre className="selectable max-h-80 overflow-auto p-4 font-mono text-small leading-relaxed text-fg">{text}</pre>
       )}
     </Panel>
   );
@@ -194,7 +194,7 @@ function Generators() {
         }
       >
         <div className="flex flex-col gap-4 p-4">
-          <div className="selectable rounded-lg border border-line bg-bg p-3 font-mono text-[12px] break-all text-fg">{secret}</div>
+          <div className="selectable rounded-lg border border-line bg-canvas p-3 font-mono text-small break-all text-fg">{secret}</div>
           <Slider label="Length" min={16} max={128} step={8} value={bytes} onChange={setBytes} format={(v) => `${v} bytes · ${v * 8} bits`} />
           <Segmented
             full
@@ -233,7 +233,7 @@ function Generators() {
             />
           </div>
           <Slider label="Count" min={1} max={50} value={count} onChange={setCount} />
-          <pre className="selectable max-h-56 overflow-auto rounded-lg border border-line bg-bg p-3 font-mono text-[12px] leading-relaxed text-fg">{uuids}</pre>
+          <pre className="selectable max-h-56 overflow-auto rounded-lg border border-line bg-canvas p-3 font-mono text-small leading-relaxed text-fg">{uuids}</pre>
         </div>
       </Panel>
     </div>

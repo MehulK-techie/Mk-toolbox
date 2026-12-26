@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, History, Plus, Send, Trash2, X } from 'lucide-react';
-import { Badge, Button, CopyButton, cx, IconButton, Segmented, Select, ToolHeader, useToast } from '../../components/ui';
-import { invoke, isTauri } from '../../lib/tauri';
+import { Badge, Button, CopyButton, cx, Empty, IconButton, Notice, Progress, Segmented, Select, Switch, ToolHeader, useToast } from '../../components/ui';
+import { Highlighted } from '../../components/Code';
+import { cancelTask, isCancelled, runTask } from '../../lib/activity';
+import { confirmAction } from '../../lib/confirm';
+import { redactRequest } from '../../lib/redact';
+import { apiHistory } from '../../lib/schema';
+import { api, invoke, isTauri } from '../../lib/tauri';
 import { loadJson, saveJson } from '../../lib/store';
-import { highlight } from '../../lib/highlight';
 import { errMsg, formatBytes } from '../../lib/format';
 import { shortcut } from '../../lib/platform';
 
@@ -130,11 +134,19 @@ export default function ApiLab() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [resTab, setResTab] = useState<'pretty' | 'raw' | 'headers'>('pretty');
+  const [allowPrivate, setAllowPrivate] = useState(false);
+  const taskId = useRef('');
   const [history, setHistory] = useState<HistoryItem[]>([]);
 
   useEffect(() => {
-    void loadJson<HistoryItem[]>(HISTORY_FILE, []).then((h) => setHistory(Array.isArray(h) ? h : []));
-  }, []);
+    void loadJson(HISTORY_FILE, apiHistory, []).then(
+      ({ value, damaged }) => {
+        setHistory(value);
+        if (damaged) toast.info(`The request history was damaged, so a new one was started. The old file is kept at ${damaged}`);
+      },
+      (e) => toast.error(`Could not read the request history: ${errMsg(e)}`),
+    );
+  }, [toast]);
 
   const patch = (p: Partial<RequestState>) => setReq((r) => ({ ...r, ...p }));
 
@@ -155,7 +167,7 @@ export default function ApiLab() {
   }, [req.body, req.bodyKind]);
 
   const send = async () => {
-    if (!req.url.trim()) return;
+    if (!req.url.trim() || busy) return;
     if (!isTauri) return toast.error('API Tester sends requests from the desktop app (no CORS limits there).');
     const url = /^https?:\/\//i.test(req.url.trim()) ? req.url.trim() : `https://${req.url.trim()}`;
     const headers: [string, string][] = req.headers.filter((h) => h.on && h.key.trim()).map((h) => [h.key.trim(), h.value]);
@@ -170,20 +182,29 @@ export default function ApiLab() {
     }
     setBusy(true);
     setErr(null);
-    let entry: HistoryItem = { id: rid(), at: Date.now(), req: { ...req, url }, status: null, timeMs: null };
+    let entry: HistoryItem = { id: rid(), at: Date.now(), req: redactRequest({ ...req, url }), status: null, timeMs: null };
     try {
-      const r = await invoke<HttpResponse>('http_request', { req: { method: req.method, url, headers, body, timeoutMs: 30000, followRedirects: true } });
+      const r = await runTask(
+        { title: `${req.method} ${new URL(url).host}`, module: 'api' },
+        async ({ id, signal }) => {
+          taskId.current = id;
+          signal.addEventListener('abort', () => void api.cancelJob(id));
+          return invoke<HttpResponse>('http_request', { req: { id, method: req.method, url, headers, body, timeoutMs: 30000, followRedirects: true, allowPrivate } });
+        },
+        (x) => ({ message: `${x.status} ${x.statusText}`.trim(), size: x.size }),
+      );
       setRes(r);
       entry = { ...entry, status: r.status, timeMs: r.timeMs };
     } catch (e) {
       setRes(null);
-      setErr(errMsg(e));
+      if (isCancelled(e)) return;
+      setErr(e instanceof TypeError ? 'That is not a valid URL' : errMsg(e));
     } finally {
       setBusy(false);
     }
     setHistory((h) => {
       const next = [entry, ...h.filter((x) => !(x.req.method === entry.req.method && x.req.url === entry.req.url))].slice(0, 60);
-      void saveJson(HISTORY_FILE, next).catch(() => {});
+      void saveJson(HISTORY_FILE, next).catch((e) => toast.error(`Could not save the request history: ${errMsg(e)}`));
       return next;
     });
   };
@@ -199,7 +220,7 @@ export default function ApiLab() {
         /* show as-is */
       }
     }
-    return { text, html: highlight(text, lang) };
+    return { text, lang };
   }, [res]);
 
   const statusTone = !res ? 'neutral' : res.status < 300 ? 'ok' : res.status < 400 ? 'accent' : 'err';
@@ -209,16 +230,17 @@ export default function ApiLab() {
       <ToolHeader title="API Tester" description="Send HTTP requests straight from the app, without browser CORS errors." />
       <div className="flex min-h-0 flex-1">
         {/* History */}
-        <aside className="hidden w-[240px] shrink-0 flex-col border-r border-line bg-sunken md:flex">
+        <aside className="hidden w-[240px] shrink-0 flex-col border-r border-line bg-sidebar md:flex">
           <div className="flex h-10 items-center gap-2 border-b border-line px-3">
             <History className="size-3.5 text-subtle" />
             <span className="label flex-1">History</span>
             {history.length > 0 && (
               <IconButton
                 label="Clear history"
-                onClick={() => {
+                onClick={async () => {
+                  if (!(await confirmAction({ title: `Delete ${history.length} saved request${history.length === 1 ? '' : 's'}?`, body: 'The request history on this computer is emptied. This cannot be undone.', confirm: 'Delete history', danger: true }))) return;
                   setHistory([]);
-                  void saveJson(HISTORY_FILE, []);
+                  await saveJson(HISTORY_FILE, []).catch((e) => toast.error(errMsg(e)));
                 }}
               >
                 <Trash2 className="size-3.5" />
@@ -226,7 +248,7 @@ export default function ApiLab() {
             )}
           </div>
           <div className="flex-1 overflow-y-auto p-1.5">
-            {history.length === 0 && <div className="px-3 py-6 text-center text-[11.5px] text-subtle">No requests yet</div>}
+            {history.length === 0 && <div className="px-3 py-6 text-center text-small text-subtle">No requests yet</div>}
             {history.map((h) => (
               <button
                 key={h.id}
@@ -239,10 +261,10 @@ export default function ApiLab() {
                 className="group flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-ink/[0.04]"
               >
                 <span className="flex items-center gap-1.5">
-                  <span className={cx('font-mono text-[10px] font-semibold', METHOD_TONE[h.req.method])}>{h.req.method}</span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted group-hover:text-fg">{h.req.url.replace(/^https?:\/\//, '')}</span>
+                  <span className={cx('font-mono text-caption font-semibold', METHOD_TONE[h.req.method])}>{h.req.method}</span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-caption text-muted group-hover:text-fg">{h.req.url.replace(/^https?:\/\//, '')}</span>
                 </span>
-                <span className="flex gap-2 font-mono text-[10px] text-subtle">
+                <span className="flex gap-2 font-mono text-caption text-subtle">
                   <span className={h.status == null ? 'text-err' : h.status < 400 ? 'text-ok' : 'text-err'}>{h.status ?? 'failed'}</span>
                   {h.timeMs != null && <span>{Math.round(h.timeMs)} ms</span>}
                   <span className="ml-auto">{new Date(h.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
@@ -265,10 +287,11 @@ export default function ApiLab() {
               className="w-[118px]"
               value={req.method}
               onChange={(m) => patch({ method: m })}
-              options={(Object.keys(METHOD_TONE) as Method[]).map((m) => ({ value: m, label: <span className={cx('font-mono text-[12px] font-semibold', METHOD_TONE[m])}>{m}</span> }))}
+              options={(Object.keys(METHOD_TONE) as Method[]).map((m) => ({ value: m, label: <span className={cx('font-mono text-small font-semibold', METHOD_TONE[m])}>{m}</span> }))}
             />
             <input
-              className="input h-8 min-w-0 flex-1 basis-full font-mono text-[12.5px] sm:basis-auto"
+              aria-label="Request URL"
+              className="input h-8 min-w-0 flex-1 basis-full font-mono text-body sm:basis-auto"
               value={req.url}
               placeholder="https://api.example.com/v1/items"
               spellCheck={false}
@@ -277,9 +300,15 @@ export default function ApiLab() {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void send();
               }}
             />
-            <Button type="submit" variant="primary" icon={<Send className="size-3.5" />} loading={busy} disabled={!req.url.trim() || !!bodyError}>
-              Send
-            </Button>
+            {busy ? (
+              <Button variant="danger" onClick={() => cancelTask(taskId.current)}>
+                Cancel
+              </Button>
+            ) : (
+              <Button type="submit" variant="primary" icon={<Send className="size-3.5" />} disabled={!req.url.trim() || !!bodyError}>
+                Send
+              </Button>
+            )}
           </form>
 
           <div className="grid min-h-0 flex-1 grid-rows-[minmax(150px,40%)_1fr]">
@@ -298,6 +327,9 @@ export default function ApiLab() {
                     { value: 'body', label: req.bodyKind === 'none' ? 'Body' : `Body · ${req.bodyKind}` },
                   ]}
                 />
+                <div className="ml-auto shrink-0">
+                  <Switch checked={allowPrivate} onChange={setAllowPrivate} label="Allow local network" />
+                </div>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
                 {tab === 'params' && <KvTable rows={req.params} onChange={setParams} keyHint="name" />}
@@ -305,14 +337,14 @@ export default function ApiLab() {
                 {tab === 'auth' && (
                   <div className="flex max-w-xl flex-col gap-3">
                     <Segmented size="sm" value={req.auth} onChange={(auth) => patch({ auth })} options={[{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'basic', label: 'Basic' }]} />
-                    {req.auth === 'bearer' && <input className="input font-mono" placeholder="eyJhbGciOi…" value={req.token} onChange={(e) => patch({ token: e.target.value })} />}
+                    {req.auth === 'bearer' && <input className="input font-mono" type="password" autoComplete="off" aria-label="Bearer token" placeholder="eyJhbGciOi…" value={req.token} onChange={(e) => patch({ token: e.target.value })} />}
                     {req.auth === 'basic' && (
                       <div className="flex gap-2">
-                        <input className="input" placeholder="Username" value={req.user} onChange={(e) => patch({ user: e.target.value })} />
-                        <input className="input" type="password" placeholder="Password" value={req.pass} onChange={(e) => patch({ pass: e.target.value })} />
+                        <input className="input" aria-label="Username" placeholder="Username" value={req.user} onChange={(e) => patch({ user: e.target.value })} />
+                        <input className="input" type="password" autoComplete="off" aria-label="Password" placeholder="Password" value={req.pass} onChange={(e) => patch({ pass: e.target.value })} />
                       </div>
                     )}
-                    {req.auth !== 'none' && <div className="text-[11px] text-subtle">Sent as an Authorization header. Tokens are saved in history on this computer only.</div>}
+                    {req.auth !== 'none' && <div className="text-caption text-subtle">Sent as an Authorization header. Tokens and passwords are never saved to the history.</div>}
                   </div>
                 )}
                 {tab === 'body' && (
@@ -330,12 +362,12 @@ export default function ApiLab() {
                           Beautify
                         </Button>
                       )}
-                      {['GET', 'HEAD'].includes(req.method) && req.bodyKind !== 'none' && <span className="text-[11px] text-warn">{req.method} requests are sent without a body</span>}
+                      {['GET', 'HEAD'].includes(req.method) && req.bodyKind !== 'none' && <span className="text-caption text-warn">{req.method} requests are sent without a body</span>}
                     </div>
                     {req.bodyKind !== 'none' && (
                       <textarea className="textarea min-h-[90px] flex-1" spellCheck={false} value={req.body} onChange={(e) => patch({ body: e.target.value })} placeholder={req.bodyKind === 'form' ? 'a=1&b=2' : ''} />
                     )}
-                    {bodyError && <div className="font-mono text-[11px] text-err">{bodyError}</div>}
+                    {bodyError && <div className="font-mono text-caption text-err">{bodyError}</div>}
                   </div>
                 )}
               </div>
@@ -344,31 +376,41 @@ export default function ApiLab() {
             {/* Response */}
             <div className="flex min-h-0 flex-col">
               {!res && !err && !busy && (
-                <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-[12.5px] text-subtle">
-                  <Send className="size-5" />
-                  Press Send (or {shortcut('Enter')} in the URL) to see the response here.
-                </div>
+                <Empty icon={<Send className="size-5" />} title="No response yet">
+                  Press Send, or {shortcut('Enter')} in the address, and the reply appears here.
+                </Empty>
               )}
               {busy && !res && (
                 <div className="flex flex-1 items-center justify-center">
-                  <div className="h-1 w-48 overflow-hidden rounded-full bg-ink/[0.06]">
-                    <div className="progress-sheen h-full w-full bg-accent" />
-                  </div>
+                  <Progress value={0} indeterminate className="max-w-48" label="Waiting for the server" />
                 </div>
               )}
-              {err && <div className="selectable m-4 rounded-lg border border-err/25 bg-err/[0.06] p-3 font-mono text-[12px] text-err">{err}</div>}
+              {err && (
+                <div className="p-4">
+                  <Notice
+                    title="The request failed"
+                    actions={
+                      <Button size="sm" onClick={() => void send()}>
+                        Try again
+                      </Button>
+                    }
+                  >
+                    {err}
+                  </Notice>
+                </div>
+              )}
               {res && (
                 <>
                   <div className="animate-fade-in flex flex-wrap items-center gap-2 px-4 pt-3 pb-2">
                     <Badge tone={statusTone}>
                       {res.status} {res.statusText}
                     </Badge>
-                    <span className="flex items-center gap-1 font-mono text-[11.5px] text-muted" title={`Server responded in ${res.ttfbMs.toFixed(1)} ms; body downloaded by ${res.timeMs.toFixed(1)} ms`}>
+                    <span className="flex items-center gap-1 font-mono text-small text-muted" title={`Server responded in ${res.ttfbMs.toFixed(1)} ms; body downloaded by ${res.timeMs.toFixed(1)} ms`}>
                       <Clock className="size-3" /> {Math.round(res.timeMs)} ms
                       <span className="text-subtle">(first byte {Math.round(res.ttfbMs)} ms)</span>
                     </span>
-                    <span className="font-mono text-[11.5px] text-muted">{formatBytes(res.size)}</span>
-                    <span className="font-mono text-[11px] text-subtle">{res.httpVersion}</span>
+                    <span className="font-mono text-small text-muted">{formatBytes(res.size)}</span>
+                    <span className="font-mono text-caption text-subtle">{res.httpVersion}</span>
                     {res.truncated && <Badge tone="warn">truncated at 25 MB</Badge>}
                     <div className="ml-auto flex items-center gap-2">
                       <Segmented size="sm" value={resTab} onChange={setResTab} options={[{ value: 'pretty', label: 'Pretty' }, { value: 'raw', label: 'Raw' }, { value: 'headers', label: `Headers · ${res.headers.length}` }]} />
@@ -377,7 +419,7 @@ export default function ApiLab() {
                   </div>
                   <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
                     {resTab === 'headers' ? (
-                      <table className="selectable w-full font-mono text-[11.5px]">
+                      <table className="selectable w-full font-mono text-small">
                         <tbody>
                           {res.headers.map(([k, v], i) => (
                             <tr key={i} className="border-t border-line align-top">
@@ -388,11 +430,13 @@ export default function ApiLab() {
                         </tbody>
                       </table>
                     ) : res.binary ? (
-                      <div className="rounded-lg border border-line bg-panel p-4 text-[12px] text-muted">{res.body}</div>
+                      <div className="rounded-lg border border-line bg-card p-4 text-small text-muted">{res.body}</div>
                     ) : resTab === 'pretty' && pretty ? (
-                      <pre className="hl selectable rounded-lg border border-line bg-panel p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all" dangerouslySetInnerHTML={{ __html: pretty.html }} />
+                      <pre className="hl selectable rounded-lg border border-line bg-card p-3 font-mono text-small leading-relaxed whitespace-pre-wrap break-all" >
+                        <Highlighted text={pretty.text} lang={pretty.lang} />
+                      </pre>
                     ) : (
-                      <pre className="selectable rounded-lg border border-line bg-panel p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-muted">{res.body}</pre>
+                      <pre className="selectable rounded-lg border border-line bg-card p-3 font-mono text-small leading-relaxed whitespace-pre-wrap break-all text-muted">{res.body}</pre>
                     )}
                   </div>
                 </>
@@ -416,9 +460,9 @@ function KvTable({ rows, onChange, keyHint }: { rows: Row[]; onChange: (rows: Ro
     <div className="flex flex-col gap-1.5">
       {rows.map((r, i) => (
         <div key={r.id} className="flex items-center gap-2">
-          <input type="checkbox" className="accent-accent" checked={r.on} onChange={(e) => update(r.id, { on: e.target.checked })} title="Include" />
-          <input className="input h-7 flex-1 font-mono text-[12px]" placeholder={keyHint} value={r.key} onChange={(e) => update(r.id, { key: e.target.value })} spellCheck={false} />
-          <input className="input h-7 flex-[2] font-mono text-[12px]" placeholder="value" value={r.value} onChange={(e) => update(r.id, { value: e.target.value })} spellCheck={false} />
+          <input type="checkbox" className="accent-accent" checked={r.on} onChange={(e) => update(r.id, { on: e.target.checked })} aria-label="Include" />
+          <input className="input h-7 flex-1 font-mono text-small" aria-label={keyHint} placeholder={keyHint} value={r.key} onChange={(e) => update(r.id, { key: e.target.value })} spellCheck={false} />
+          <input className="input h-7 flex-[2] font-mono text-small" aria-label="Value" placeholder="value" value={r.value} onChange={(e) => update(r.id, { value: e.target.value })} spellCheck={false} />
           {i < rows.length - 1 ? (
             <IconButton label="Remove" onClick={() => onChange(rows.filter((x) => x.id !== r.id))}>
               <X className="size-3.5" />

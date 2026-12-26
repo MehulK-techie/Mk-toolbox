@@ -4,7 +4,6 @@
 // strip, a synced clickable transcript with search, exports (.md / .srt) and
 // a structured "AI digest" prompt for Gemini / Claude.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { convertFileSrc } from '@tauri-apps/api/core';
 import {
   AlertTriangle,
   Captions,
@@ -35,7 +34,9 @@ import { useIntent } from '../../lib/nav';
 import { extractUrls, siteOf } from '../../lib/sites';
 import { WhisperSetup } from '../../components/WhisperSetup';
 import { getPrefs, transcribe } from '../../lib/transcripts';
-import { baseName, copyText, fileToTempPath, invoke, isTauri, onEvent, safeFileName, saveBytes, stripExt } from '../../lib/tauri';
+import { allowMedia, api, baseName, copyText, fileToTempPath, invoke, isTauri, mediaSrc, onEvent, releaseTemp, safeFileName, saveBytes, stripExt } from '../../lib/tauri';
+import { beginTask, endTask, isCancelled, updateTask } from '../../lib/activity';
+import { cookieArgs } from '../../lib/mediaPrefs';
 
 type Status = 'queued' | 'fetching' | 'ready' | 'error';
 type TranscriptSource = 'captions' | 'whisper' | 'embedded' | 'imported';
@@ -149,6 +150,7 @@ export default function ReelVisualizer() {
     if (!isTauri) return;
     const un = onEvent<DlEvent>('download-progress', (e) => {
       if (!e.id.startsWith('reel-')) return;
+      updateTask(e.id, { percent: e.status === 'downloading' ? e.percent : null });
       patch(e.id, { progress: e.status === 'downloading' ? e.percent : null, message: e.status === 'processing' ? 'Merging audio and video…' : undefined });
       if (e.status === 'done' || e.status === 'error' || e.status === 'cancelled') {
         waiters.current.get(e.id)?.(e);
@@ -164,6 +166,7 @@ export default function ReelVisualizer() {
   const fetchOne = useCallback(
     async (reel: Reel) => {
       patch(reel.id, { status: 'fetching', progress: null, message: 'Fetching video and captions…' });
+      beginTask({ id: reel.id, title: `Fetch ${reel.platform} video`, module: 'reel', cancel: () => void api.cancelJob(reel.id) });
       try {
         const dir = await invoke<string>('reel_cache_dir', { id: reel.id });
         const finished = new Promise<DlEvent>((res) => waiters.current.set(reel.id, res));
@@ -177,10 +180,11 @@ export default function ReelVisualizer() {
             formatId: null,
             sectionStart: null,
             sectionEnd: null,
-            cookiesBrowser: localStorage.getItem('mk.media.cookies') || null,
+            ...cookieArgs(),
           },
         });
         const ev = await finished;
+        if (ev.status === 'cancelled') throw new Error('Cancelled');
         if (ev.status !== 'done') throw new Error(ev.message || 'Download failed');
         const a = await invoke<ReelAssets>('reel_collect', { dir });
         if (!a.video) throw new Error('yt-dlp finished without a playable video');
@@ -190,7 +194,7 @@ export default function ReelVisualizer() {
           progress: null,
           message: undefined,
           path: a.video,
-          src: convertFileSrc(a.video),
+          src: mediaSrc(a.video),
           title: a.info?.title || reel.title,
           uploader: a.info?.uploader,
           duration: a.info?.duration,
@@ -200,8 +204,10 @@ export default function ReelVisualizer() {
           cues: sub ? parseCaptions(sub.text) : [],
           source: sub ? 'captions' : undefined,
         });
+        endTask(reel.id, { status: 'done' });
       } catch (e) {
         waiters.current.delete(reel.id);
+        endTask(reel.id, isCancelled(e) ? { status: 'cancelled' } : { status: 'error', message: errMsg(e) });
         patch(reel.id, { status: 'error', progress: null, message: errMsg(e) });
       }
     },
@@ -262,9 +268,14 @@ export default function ReelVisualizer() {
 
   const addPath = useCallback((path: string, title?: string, url?: string) => {
     const id = newId();
-    setReels((rs) => [...rs, { id, title: title || stripExt(baseName(path)), path, src: convertFileSrc(path), url, platform: url ? siteOf(url).label : 'Local file', status: 'ready', cues: [], frames: [] }]);
+    // Files from an earlier session need permission to play again.
+    void allowMedia(path).then(
+      () => patch(id, { status: 'ready', message: undefined }),
+      (e) => patch(id, { status: 'error', message: errMsg(e) }),
+    );
+    setReels((rs) => [...rs, { id, title: title || stripExt(baseName(path)), path, src: mediaSrc(path), url, platform: url ? siteOf(url).label : 'Local file', status: 'queued', cues: [], frames: [] }]);
     setActiveId(id);
-  }, []);
+  }, [patch]);
 
   useInbox('reel', addFiles);
 
@@ -282,6 +293,7 @@ export default function ReelVisualizer() {
   const remove = (id: string) => {
     const r = reels.find((x) => x.id === id);
     if (r?.src?.startsWith('blob:')) URL.revokeObjectURL(r.src);
+    if (r?.file) releaseTemp(r.path);
     setReels((rs) => rs.filter((x) => x.id !== id));
     if (activeId === id) setActiveId(reels.find((x) => x.id !== id)?.id ?? null);
   };
@@ -312,7 +324,7 @@ export default function ReelVisualizer() {
       />
       <div className="@container flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto @4xl:flex-row @4xl:overflow-hidden">
-          <aside className="flex shrink-0 flex-col gap-4 border-line bg-sunken p-4 @max-4xl:border-b @4xl:w-[300px] @4xl:overflow-y-auto @4xl:border-r">
+          <aside className="flex shrink-0 flex-col gap-4 border-line bg-sidebar p-4 @max-4xl:border-b @4xl:w-[300px] @4xl:overflow-y-auto @4xl:border-r">
             <Sources canFetch={canFetch} urlText={urlText} setUrlText={setUrlText} onUrls={(t) => void addUrls(t)} onFiles={addFiles} />
             {reels.length > 0 && <ReelList reels={reels} activeId={activeId} onPick={setActiveId} onRemove={remove} onRetry={(r) => void fetchOne(r)} />}
           </aside>
@@ -322,7 +334,7 @@ export default function ReelVisualizer() {
             ) : (
               <div className="flex h-full min-h-[320px] items-center justify-center p-6">
                 <Empty icon={<Clapperboard className="size-6" />} title="No video yet">
-                  {canFetch ? 'Paste Reel or video links on the left (one per line), or pick video files.' : 'Pick a video from your gallery or files. Link fetching runs in the desktop app.'}
+                  {canFetch ? 'Paste Reel or video links (one per line), or pick video files.' : 'Pick a video from your gallery or files. Link fetching runs in the desktop app.'}
                 </Empty>
               </div>
             )}
@@ -354,7 +366,7 @@ function Sources({ canFetch, urlText, setUrlText, onUrls, onFiles }: { canFetch:
         </div>
         <textarea
           data-testid="reel-urls"
-          className="input min-h-[84px] resize-y py-2 font-mono text-[12px] leading-relaxed"
+          className="input min-h-[84px] resize-y py-2 font-mono text-small leading-relaxed"
           placeholder={'https://www.instagram.com/reel/…\nhttps://youtu.be/…\nOne link per line for a batch'}
           value={urlText}
           onChange={(e) => setUrlText(e.target.value)}
@@ -364,7 +376,7 @@ function Sources({ canFetch, urlText, setUrlText, onUrls, onFiles }: { canFetch:
         <Button variant="primary" icon={<Download className="size-4" />} disabled={!canFetch || !n} onClick={() => onUrls(urlText)}>
           {n > 1 ? `Fetch ${n} videos` : 'Fetch video + captions'}
         </Button>
-        {!canFetch && <p className="text-[11.5px] text-subtle">Downloading from links uses yt-dlp in the desktop app. Local videos work here.</p>}
+        {!canFetch && <p className="text-small text-subtle">Downloading from links uses yt-dlp in the desktop app. Local videos work here.</p>}
       </div>
       <div className="flex flex-col gap-2">
         <span className="label flex items-center gap-1.5">
@@ -396,14 +408,14 @@ function ReelList({ reels, activeId, onPick, onRemove, onRetry }: { reels: Reel[
           tabIndex={0}
           onClick={() => onPick(r.id)}
           onKeyDown={(e) => e.key === 'Enter' && onPick(r.id)}
-          className={cx('group flex min-h-12 items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors', r.id === activeId ? 'border-accent/40 bg-accent/[0.08]' : 'border-line bg-panel hover:border-line-strong')}
+          className={cx('group flex min-h-12 items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors', r.id === activeId ? 'border-accent/40 bg-accent/[0.08]' : 'border-line bg-card hover:border-line-strong')}
         >
           <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-md bg-black/40">
             {r.frames[0] ? <img src={r.frames[Math.min(2, r.frames.length - 1)].src} alt="" className="h-full w-full object-cover" /> : r.status === 'fetching' || r.status === 'queued' ? <Spinner className="size-3.5" /> : <Film className="size-3.5 text-subtle" />}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[12.5px] font-medium">{r.title}</span>
-            <span className="block truncate text-[11px] text-subtle">
+            <span className="block truncate text-body font-medium">{r.title}</span>
+            <span className="block truncate text-caption text-subtle">
               {r.status === 'fetching' ? (r.progress != null ? `${r.progress.toFixed(0)}% · downloading` : (r.message ?? 'Fetching…')) : r.status === 'queued' ? 'Queued' : r.status === 'error' ? 'Failed' : [r.platform, r.duration ? clock(r.duration) : null, r.cues.length ? 'transcript' : null].filter(Boolean).join(' · ')}
             </span>
             {r.status === 'fetching' && <Progress className="mt-1" value={r.progress ?? 0} indeterminate={r.progress == null} />}
@@ -451,7 +463,7 @@ function Workspace({ reel, patch }: { reel: Reel; patch: (id: string, p: Partial
         let frames: Frame[];
         if (reel.path && desktopProcesses) {
           const paths = await invoke<string[]>('reel_frames', { id: reel.id, path: reel.path, times });
-          frames = paths.map((p, i) => ({ t: times[i] ?? 0, src: `${convertFileSrc(p)}?v=${Date.now()}` }));
+          frames = paths.map((p, i) => ({ t: times[i] ?? 0, src: `${mediaSrc(p)}?v=${Date.now()}` }));
         } else frames = await sampleFrames(reel.src, times);
         patch(reel.id, { frames, framesBusy: false });
       } catch (e) {
@@ -467,13 +479,13 @@ function Workspace({ reel, patch }: { reel: Reel; patch: (id: string, p: Partial
       <div className="flex flex-col gap-4 p-4 md:p-6">
         <Header reel={reel} />
         {reel.status === 'error' ? (
-          <div className="selectable flex items-start gap-2 rounded-xl border border-err/25 bg-err/[0.06] p-3.5 font-mono text-[12px] text-err">
+          <div className="selectable flex items-start gap-2 rounded-xl border border-err/25 bg-err/[0.06] p-3.5 font-mono text-small text-err">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             <span className="min-w-0 break-words">{reel.message}</span>
           </div>
         ) : (
-          <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-4">
-            <span className="text-[12.5px] text-muted">{reel.status === 'queued' ? 'Waiting for the previous video…' : (reel.message ?? 'Fetching…')}</span>
+          <div className="flex flex-col gap-2 rounded-xl border border-line bg-card p-4">
+            <span className="text-body text-muted">{reel.status === 'queued' ? 'Waiting for the previous video…' : (reel.message ?? 'Fetching…')}</span>
             <Progress value={reel.progress ?? 0} indeterminate={reel.progress == null} />
           </div>
         )}
@@ -509,7 +521,7 @@ function Workspace({ reel, patch }: { reel: Reel; patch: (id: string, p: Partial
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Segmented<Speed> size="sm" value={speed} onChange={setSpeed} options={SPEEDS.map((s) => ({ value: s, label: `${s}x` }))} />
-            <label className="flex items-center gap-2 text-[12.5px] text-muted">
+            <label className="flex items-center gap-2 text-body text-muted">
               <Repeat className="size-3.5" />
               <Switch checked={loop} onChange={setLoop} label="Loop" />
             </label>
@@ -525,14 +537,14 @@ function Workspace({ reel, patch }: { reel: Reel; patch: (id: string, p: Partial
 function Header({ reel }: { reel: Reel }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <h2 className="selectable line-clamp-2 text-[16px] leading-snug font-semibold tracking-tight break-words">{reel.title}</h2>
-      <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
+      <h2 className="selectable line-clamp-2 text-title leading-snug font-semibold tracking-tight break-words">{reel.title}</h2>
+      <div className="flex flex-wrap items-center gap-1.5 text-small text-muted">
         {reel.platform && <Badge>{reel.platform}</Badge>}
         {reel.uploader && <span>{reel.uploader}</span>}
         {reel.duration ? <span className="font-mono text-subtle">· {clock(reel.duration)}</span> : null}
         {reel.file && <span className="font-mono text-subtle">· {formatBytes(reel.file.size)}</span>}
         {reel.url && (
-          <a href={reel.url} target="_blank" rel="noreferrer" className="touch-exempt max-w-full truncate font-mono text-[11px] text-accent hover:underline">
+          <a href={reel.url} target="_blank" rel="noreferrer" className="touch-exempt max-w-full truncate font-mono text-caption text-accent hover:underline">
             {reel.url}
           </a>
         )}
@@ -544,11 +556,11 @@ function Header({ reel }: { reel: Reel }) {
 function Storyboard({ reel, time, onSeek, onRegenerate }: { reel: Reel; time: number; onSeek: (t: number) => void; onRegenerate: () => void }) {
   const current = reel.frames.reduce((best, f, i) => (f.t <= time + 0.01 ? i : best), -1);
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-card p-3">
       <div className="flex items-center justify-between">
         <span className="label">Storyboard</span>
         {reel.framesBusy ? (
-          <span className="flex items-center gap-1.5 text-[11.5px] text-subtle">
+          <span className="flex items-center gap-1.5 text-small text-subtle">
             <Spinner className="size-3" /> Sampling frames…
           </span>
         ) : (
@@ -570,7 +582,7 @@ function Storyboard({ reel, time, onSeek, onRegenerate }: { reel: Reel; time: nu
                 title={`Jump to ${clock(f.t)}`}
               >
                 <img src={f.src} alt={`Frame at ${clock(f.t)}`} className="h-full w-auto max-w-[140px] object-cover" draggable={false} />
-                <span className="absolute right-1 bottom-1 rounded bg-black/75 px-1 font-mono text-[10px] text-white">{clock(f.t)}</span>
+                <span className="absolute right-1 bottom-1 rounded bg-black/75 px-1 font-mono text-caption text-white">{clock(f.t)}</span>
               </button>
             ))
           : Array.from({ length: 6 }, (_, i) => <span key={i} className="h-[72px] w-[96px] shrink-0 animate-pulse rounded-md bg-ink/[0.05]" />)}
@@ -615,19 +627,19 @@ function TranscriptPanel({ reel, time, onSeek, patch }: { reel: Reel; time: numb
   };
 
   return (
-    <div className="flex min-h-[360px] min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-panel @3xl:max-h-[calc(100vh-220px)]">
+    <div className="flex min-h-[360px] min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-card @3xl:max-h-[calc(100vh-220px)]">
       <div className="flex flex-col gap-2 border-b border-line p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="label flex items-center gap-1.5">
             <FileText className="size-3" /> Transcript
             {reel.source && <Badge className="normal-case">{reel.source === 'captions' ? 'Captions' : reel.source === 'whisper' ? 'Whisper (offline)' : reel.source === 'embedded' ? 'Embedded' : 'Imported'}</Badge>}
           </span>
-          {reel.cues.length > 0 && <span className="font-mono text-[11px] text-subtle">{reel.cues.length} lines</span>}
+          {reel.cues.length > 0 && <span className="font-mono text-caption text-subtle">{reel.cues.length} lines</span>}
         </div>
         {reel.cues.length > 0 && (
           <div className="relative">
             <Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
-            <input data-testid="transcript-search" className="input h-9 pl-8 text-[12.5px]" placeholder="Search transcript…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input data-testid="transcript-search" className="input h-9 pl-8 text-body" placeholder="Search transcript…" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
         )}
       </div>
@@ -635,7 +647,7 @@ function TranscriptPanel({ reel, time, onSeek, patch }: { reel: Reel; time: numb
       {reel.cues.length ? (
         <>
           <div ref={list} data-testid="transcript" className="relative min-h-0 flex-1 overflow-y-auto p-1.5" onWheel={() => setFollow(false)} onTouchMove={() => setFollow(false)}>
-            {shown.length === 0 && <div className="p-4 text-center text-[12px] text-subtle">No line contains “{q}”.</div>}
+            {shown.length === 0 && <div className="p-4 text-center text-small text-subtle">No line contains “{q}”.</div>}
             {shown.map(({ c, i }) => (
               <button
                 key={i}
@@ -645,15 +657,15 @@ function TranscriptPanel({ reel, time, onSeek, patch }: { reel: Reel; time: numb
                   setFollow(true);
                   onSeek(c.start);
                 }}
-                className={cx('touch-exempt flex w-full gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] leading-relaxed transition-colors', i === activeIdx ? 'bg-accent/[0.12] text-fg' : 'text-muted hover:bg-ink/[0.04] hover:text-fg')}
+                className={cx('touch-exempt flex w-full gap-2.5 rounded-md px-2 py-1.5 text-left text-body leading-relaxed transition-colors', i === activeIdx ? 'bg-accent/[0.12] text-fg' : 'text-muted hover:bg-ink/[0.04] hover:text-fg')}
               >
-                <span className={cx('mt-px shrink-0 font-mono text-[11px] tabular-nums', i === activeIdx ? 'text-accent' : 'text-subtle')}>{clock(c.start)}</span>
+                <span className={cx('mt-px shrink-0 font-mono text-caption tabular-nums', i === activeIdx ? 'text-accent' : 'text-subtle')}>{clock(c.start)}</span>
                 <span className="min-w-0 break-words">{highlight(c.text, q.trim())}</span>
               </button>
             ))}
           </div>
           {!follow && !query && (
-            <button type="button" onClick={() => setFollow(true)} className="touch-exempt border-t border-line py-1.5 text-[11.5px] text-accent hover:bg-accent/5">
+            <button type="button" onClick={() => setFollow(true)} className="touch-exempt border-t border-line py-1.5 text-small text-accent hover:bg-accent/5">
               Follow playback
             </button>
           )}
@@ -737,7 +749,7 @@ function NoTranscript({ reel, patch }: { reel: Reel; patch: (id: string, p: Part
       toast.ok(`Transcribed offline with ${res.engine}${res.device ? ` on ${res.device}` : ''}`);
     } catch (e) {
       patch(reel.id, { transcribing: false });
-      if (errMsg(e) !== 'Cancelled') toast.error(`Transcription failed: ${errMsg(e)}`);
+      if (!isCancelled(e)) toast.error(`Transcription failed: ${errMsg(e)}`);
     } finally {
       setBusy(null);
     }
@@ -745,7 +757,7 @@ function NoTranscript({ reel, patch }: { reel: Reel; patch: (id: string, p: Part
 
   return (
     <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
-      <p className="text-[12.5px] text-muted">{reel.url ? 'This video has no captions on the site.' : 'Local videos need a transcript source.'} Pick one:</p>
+      <p className="text-body text-muted">{reel.url ? 'This video has no captions on the site.' : 'Local videos need a transcript source.'} Pick one:</p>
       {desktopProcesses ? (
         <>
           <WhisperSetup busy={busy === 'whisper'} busyLabel={stage ?? undefined} quality={getPrefs().quality} onTranscribe={() => void whisper()} />
@@ -754,7 +766,7 @@ function NoTranscript({ reel, patch }: { reel: Reel; patch: (id: string, p: Part
           </Button>
         </>
       ) : (
-        <div className="flex items-start gap-2 rounded-lg border border-line bg-panel-2 p-3 text-[12px] text-muted">
+        <div className="flex items-start gap-2 rounded-lg border border-line bg-raised p-3 text-small text-muted">
           <Cpu className="mt-0.5 size-4 shrink-0 text-accent" />
           <span>
             <Badge tone="warn" className="mr-1">

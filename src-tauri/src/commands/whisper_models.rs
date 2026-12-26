@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
+use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
@@ -24,6 +25,8 @@ pub struct ModelSpec {
     pub label: &'static str,
     /// Exact size published by Hugging Face (used to verify downloads).
     pub bytes: u64,
+    /// SHA-256 published by Hugging Face for this exact file.
+    pub sha256: &'static str,
     pub note: &'static str,
     repo: &'static str,
 }
@@ -41,6 +44,7 @@ pub const MODELS: &[ModelSpec] = &[
         file: "ggml-base.bin",
         label: "Base",
         bytes: 147_951_465,
+        sha256: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
         note: "Fast. Good for clear English and Hindi.",
         repo: "ggerganov/whisper.cpp",
     },
@@ -49,6 +53,7 @@ pub const MODELS: &[ModelSpec] = &[
         file: "ggml-small.bin",
         label: "Small",
         bytes: 487_601_967,
+        sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
         note: "Accurate. About 3x slower than Base.",
         repo: "ggerganov/whisper.cpp",
     },
@@ -57,6 +62,7 @@ pub const MODELS: &[ModelSpec] = &[
         file: "ggml-large-v3-turbo-q5_0.bin",
         label: "Large v3 Turbo",
         bytes: 574_041_195,
+        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
         note: "Best for Hindi and Hinglish. Slowest on CPU.",
         repo: "ggerganov/whisper.cpp",
     },
@@ -68,6 +74,7 @@ pub const VAD: ModelSpec = ModelSpec {
     file: "ggml-silero-v5.1.2.bin",
     label: "Silence filter (VAD)",
     bytes: 885_098,
+    sha256: "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf",
     note: "Skips silence so transcripts don't fill with hallucinated text.",
     repo: "ggml-org/whisper-vad",
 };
@@ -154,7 +161,7 @@ pub async fn whisper_select_model(app: AppHandle, preset: String, model: String)
     let dir = models_dir(&app)?;
     tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
     let json = serde_json::to_vec_pretty(&sel).map_err(|e| e.to_string())?;
-    tokio::fs::write(dir.join("selection.json"), json).await.map_err(|e| e.to_string())?;
+    super::atomic::write(&dir.join("selection.json"), &json, super::atomic::Mode::Replace).map_err(|e| e.to_string())?;
     Ok(sel)
 }
 
@@ -240,7 +247,23 @@ pub async fn ensure_model(app: &AppHandle, spec: &ModelSpec, token: &Cancellatio
     }
     tokio::fs::create_dir_all(&dir).await.map_err(|e| format!("Cannot create the models folder: {e}"))?;
     let part = dir.join(format!("{}.part", spec.file));
-    let result = download(spec, &part, token, &mut on_progress).await;
+    let mut result = download(spec, &part, token, &mut on_progress).await;
+    // Dropped connections are common on 500 MB files: try again twice, waiting
+    // a little longer (with jitter) each time. A wrong checksum is final.
+    for attempt in 1..=2u64 {
+        match &result {
+            Err(e) if e != "Cancelled" && !e.contains("checksum") => {
+                super::diag::warn("models", &format!("download of {} failed (try {attempt}): {e}", spec.file));
+                let wait = Duration::from_millis(1500 * (1 << attempt) + super::diag::now_ms() % 700);
+                tokio::select! {
+                    _ = tokio::time::sleep(wait) => {}
+                    _ = token.cancelled() => { result = Err("Cancelled".into()); break; }
+                }
+                result = download(spec, &part, token, &mut on_progress).await;
+            }
+            _ => break,
+        }
+    }
     match result {
         Ok(()) => {
             // Atomic: the final name only ever points at a complete file.
@@ -259,6 +282,7 @@ async fn download(spec: &ModelSpec, part: &Path, token: &CancellationToken, on_p
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(60))
         .user_agent(concat!("MK-Toolbox/", env!("CARGO_PKG_VERSION")))
+        .https_only(true)
         .build()
         .map_err(|e| e.to_string())?;
     let mut resp = tokio::select! {
@@ -271,6 +295,7 @@ async fn download(spec: &ModelSpec, part: &Path, token: &CancellationToken, on_p
     let total = resp.content_length().or(Some(spec.bytes));
     let mut file = tokio::fs::File::create(part).await.map_err(|e| e.to_string())?;
     let mut downloaded = 0u64;
+    let mut hash = Sha256::new();
     let mut last = Instant::now();
     on_progress(0, total);
     loop {
@@ -280,7 +305,11 @@ async fn download(spec: &ModelSpec, part: &Path, token: &CancellationToken, on_p
         };
         let Some(chunk) = chunk else { break };
         file.write_all(&chunk).await.map_err(|e| format!("Could not write {}: {e}", spec.file))?;
+        hash.update(&chunk);
         downloaded += chunk.len() as u64;
+        if downloaded > spec.bytes {
+            return Err(format!("{} is larger than expected (checksum would not match)", spec.file));
+        }
         if last.elapsed() >= Duration::from_millis(150) {
             last = Instant::now();
             on_progress(downloaded, total);
@@ -292,6 +321,10 @@ async fn download(spec: &ModelSpec, part: &Path, token: &CancellationToken, on_p
     on_progress(downloaded, total);
     if downloaded != spec.bytes {
         return Err(format!("{} arrived incomplete ({downloaded} of {} bytes). Try again.", spec.file, spec.bytes));
+    }
+    let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if got != spec.sha256 {
+        return Err(format!("{} failed its checksum, so it was deleted. Try again later or on another network.", spec.file));
     }
     Ok(())
 }
@@ -311,14 +344,14 @@ pub fn progress_event(id: &str, model: &str, downloaded: u64, total: Option<u64>
 #[tauri::command]
 pub async fn whisper_download_model(app: AppHandle, jobs: State<'_, Jobs>, id: String, model: String) -> Result<String, String> {
     let spec = spec(&model).ok_or_else(|| format!("Unknown model: {model}"))?;
-    let token = jobs.register(&id)?;
+    let job = jobs.register(&id)?;
     let emitter = app.clone();
     let (eid, mid) = (id.clone(), model.clone());
-    let result = ensure_model(&app, spec, &token, move |d, t| {
+    let result = ensure_model(&app, spec, &job.token, move |d, t| {
         let _ = emitter.emit("whisper-model-progress", progress_event(&eid, &mid, d, t));
     })
     .await;
-    jobs.finish(&id);
+    drop(job);
     // Small and quietly useful: fetch the silence filter alongside the first model.
     if result.is_ok() && spec.id != VAD.id {
         let _ = ensure_model(&app, &VAD, &CancellationToken::new(), |_, _| {}).await;

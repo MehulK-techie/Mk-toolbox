@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Scissors } from 'lucide-react';
 import { cx } from '../../components/ui';
 import { parseTimestamp } from '../../lib/format';
+import { useThumbnail } from '../../lib/thumbs';
 
 /** 75 → "01:15", 3725 → "1:02:05" (hours only when the video is that long). */
 export function clock(sec: number, long = false): string {
@@ -22,6 +23,7 @@ export function ClipTrimmer({ duration, start, end, onChange, thumbnail }: { dur
   const track = useRef<HTMLDivElement>(null);
   const drag = useRef<'start' | 'end' | null>(null);
   const long = duration >= 3600;
+  const { url: strip } = useThumbnail(thumbnail);
 
   const timeAt = (clientX: number) => {
     const r = track.current!.getBoundingClientRect();
@@ -48,17 +50,17 @@ export function ClipTrimmer({ duration, start, end, onChange, thumbnail }: { dur
   return (
     <div className="flex flex-col gap-3" data-testid="clip-trimmer">
       <div className="flex items-center gap-2">
-        <span data-testid="clip-length" className="inline-flex items-center gap-1.5 rounded-full bg-accent/12 px-2.5 py-1 text-[12px] font-medium text-accent">
-          <Scissors className="size-3.5" /> Selected Clip: {clock(end - start, long)}
+        <span data-testid="clip-length" className="inline-flex items-center gap-1.5 text-small font-medium tabular-nums text-fg">
+          <Scissors className="size-3.5" /> Selected {clock(end - start, long)}
         </span>
-        <span className="text-[11.5px] text-subtle">of {clock(duration, long)}</span>
+        <span className="text-small text-subtle">of {clock(duration, long)}</span>
       </div>
 
       <div
         ref={track}
         data-testid="trim-track"
-        className="relative h-14 touch-none overflow-hidden rounded-xl border border-line bg-panel-2 select-none"
-        style={thumbnail ? { backgroundImage: `url("${thumbnail}")`, backgroundSize: 'auto 100%', backgroundRepeat: 'repeat-x', backgroundPosition: 'left center' } : undefined}
+        className="relative h-14 touch-none overflow-hidden rounded-lg border border-line bg-raised select-none"
+        style={strip ? { backgroundImage: `url("${strip}")`, backgroundSize: 'auto 100%', backgroundRepeat: 'repeat-x', backgroundPosition: 'left center' } : undefined}
         onPointerDown={(e) => {
           const t = timeAt(e.clientX);
           drag.current = Math.abs(t - start) <= Math.abs(t - end) ? 'start' : 'end';
@@ -70,8 +72,8 @@ export function ClipTrimmer({ duration, start, end, onChange, thumbnail }: { dur
         onPointerCancel={() => (drag.current = null)}
       >
         {/* Dim everything outside the clip. */}
-        <div className="pointer-events-none absolute inset-y-0 left-0 bg-bg/75" style={{ width: `${a}%` }} />
-        <div className="pointer-events-none absolute inset-y-0 right-0 bg-bg/75" style={{ width: `${100 - b}%` }} />
+        <div className="pointer-events-none absolute inset-y-0 left-0 bg-canvas/75" style={{ width: `${a}%` }} />
+        <div className="pointer-events-none absolute inset-y-0 right-0 bg-canvas/75" style={{ width: `${100 - b}%` }} />
         <div className="pointer-events-none absolute inset-y-0 border-y-[3px] border-accent" style={{ left: `${a}%`, width: `${Math.max(0, b - a)}%` }} />
         {(['start', 'end'] as const).map((w) => {
           const p = w === 'start' ? a : b;
@@ -122,7 +124,7 @@ function TimeField({ label, value, long, onCommit, testId }: { label: string; va
   };
   return (
     <label className="flex flex-col gap-1">
-      <span className="text-[11.5px] font-medium text-subtle">{label}</span>
+      <span className="text-small font-medium text-subtle">{label}</span>
       <input
         data-testid={testId}
         inputMode="numeric"

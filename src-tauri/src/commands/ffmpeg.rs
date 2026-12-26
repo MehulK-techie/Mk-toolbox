@@ -1,6 +1,7 @@
 //! Local ffmpeg jobs: trim (stream copy or accurate re-encode) and H.264
 //! compression, with `ffmpeg-progress` events and cancellation.
 
+use std::ffi::OsString;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -8,8 +9,11 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
+use super::atomic::{self, Mode};
+use super::files::PendingSaves;
+use super::guard::Grants;
 use super::jobs::Jobs;
-use super::proc::{command, kill_tree, resolve_binary, tail_lines};
+use super::proc::{command, kill_tree, output_within, resolve_binary, tail_lines};
 
 fn ffmpeg() -> Result<std::path::PathBuf, String> {
     resolve_binary("ffmpeg").ok_or_else(|| {
@@ -35,23 +39,30 @@ pub fn parse_timestamp(t: &str) -> Option<f64> {
     }
     let mut total = 0.0;
     for part in t.split(':') {
-        total = total * 60.0 + part.trim().parse::<f64>().ok()?;
+        let n = part.trim().parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0)?;
+        total = total * 60.0 + n;
     }
     Some(total)
 }
 
 /// Inspect a media file with `ffmpeg -i` (no ffprobe dependency).
 #[tauri::command]
-pub async fn probe_media(path: String) -> Result<ProbeResult, String> {
+pub async fn probe_media(app: AppHandle, grants: State<'_, Grants>, path: String) -> Result<ProbeResult, String> {
+    let path = grants.file(&path)?;
+    super::files::allow_playback(&app, &path);
+    probe_file(&path).await
+}
+
+/// Local files only: a playlist inside a media file must not make ffmpeg open
+/// network addresses or other protocols.
+pub const LOCAL_ONLY: [&str; 2] = ["-protocol_whitelist", "file,pipe,crypto,data"];
+
+pub async fn probe_file(path: &std::path::Path) -> Result<ProbeResult, String> {
     let bin = ffmpeg()?;
     let size = tokio::fs::metadata(&path).await.map_err(|e| e.to_string())?.len();
-    let out = command(&bin)
-        .args(["-hide_banner", "-i", &path])
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()
-        .await
-        .map_err(|e| e.to_string())?;
+    let mut cmd = command(&bin);
+    cmd.arg("-hide_banner").args(LOCAL_ONLY).arg("-i").arg(path).stdout(Stdio::null()).stderr(Stdio::piped());
+    let out = output_within(cmd, 60, "ffmpeg").await?;
     let text = String::from_utf8_lossy(&out.stderr);
     let mut duration = None;
     let mut has_video = false;
@@ -119,10 +130,12 @@ pub struct FfmpegProgress {
 const X264_PRESETS: &[&str] = &["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower"];
 
 #[tauri::command]
-pub async fn start_ffmpeg_job(app: AppHandle, jobs: State<'_, Jobs>, req: FfmpegRequest) -> Result<(), String> {
+pub async fn start_ffmpeg_job(app: AppHandle, jobs: State<'_, Jobs>, grants: State<'_, Grants>, saves: State<'_, PendingSaves>, req: FfmpegRequest) -> Result<(), String> {
     let bin = ffmpeg()?;
-    if req.input == req.output {
-        return Err("Output must be different from the input file".into());
+    let input = grants.file(&req.input)?;
+    let output = saves.take(&req.output)?;
+    if dunce::canonicalize(&output).is_ok_and(|o| o == input) {
+        return Err("Choose a different name: the output can't replace the file being converted.".into());
     }
     let start = req.start.as_deref().and_then(parse_timestamp);
     let end = req.end.as_deref().and_then(parse_timestamp);
@@ -135,25 +148,26 @@ pub async fn start_ffmpeg_job(app: AppHandle, jobs: State<'_, Jobs>, req: Ffmpeg
     let preset = req.preset.clone().filter(|p| X264_PRESETS.contains(&p.as_str())).unwrap_or_else(|| "medium".into());
     let abr = format!("{}k", req.audio_bitrate.unwrap_or(128).clamp(48, 320));
 
-    let mut args: Vec<String> = vec!["-hide_banner".into(), "-nostdin".into(), "-y".into()];
+    let mut args: Vec<OsString> = vec!["-hide_banner".into(), "-nostdin".into(), "-y".into()];
+    args.extend(LOCAL_ONLY.map(OsString::from));
     if let Some(s) = start {
-        args.extend(["-ss".into(), format!("{s:.3}")]);
+        args.extend(["-ss".into(), format!("{s:.3}").into()]);
     }
-    args.extend(["-i".into(), req.input.clone()]);
+    args.extend(["-i".into(), input.clone().into_os_string()]);
     let span = match (start, end) {
         (s, Some(e)) => Some(e - s.unwrap_or(0.0)),
         (Some(s), None) => req.duration.map(|d| (d - s).max(0.0)),
         (None, None) => req.duration,
     };
     if let (Some(_), Some(d)) = (end, span) {
-        args.extend(["-t".into(), format!("{d:.3}")]);
+        args.extend(["-t".into(), format!("{d:.3}").into()]);
     }
 
-    let encode_video = |args: &mut Vec<String>| {
+    let encode_video = |args: &mut Vec<OsString>| {
         args.extend(
             ["-c:v", "libx264", "-crf", &crf, "-preset", &preset, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", &abr, "-movflags", "+faststart"]
                 .iter()
-                .map(|s| s.to_string()),
+                .map(OsString::from),
         );
     };
 
@@ -170,7 +184,7 @@ pub async fn start_ffmpeg_job(app: AppHandle, jobs: State<'_, Jobs>, req: Ffmpeg
                 return Err("Compression needs a video file; use Trim for audio".into());
             }
             if let Some(h) = req.max_height.filter(|h| *h >= 144) {
-                args.extend(["-vf".into(), format!("scale=-2:'min({h},ih)'")]);
+                args.extend(["-vf".into(), format!("scale=-2:'min({h},ih)'").into()]);
             }
             encode_video(&mut args);
         }
@@ -183,30 +197,25 @@ pub async fn start_ffmpeg_job(app: AppHandle, jobs: State<'_, Jobs>, req: Ffmpeg
             args.extend([
                 "-an".into(),
                 "-vf".into(),
-                format!("fps={fps},scale={w}:-2:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4"),
+                format!("fps={fps},scale={w}:-2:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4").into(),
                 "-loop".into(),
                 "0".into(),
             ]);
         }
         "mp3" => {
-            args.extend(["-vn".into(), "-c:a".into(), "libmp3lame".into(), "-b:a".into(), abr.clone()]);
+            args.extend(["-vn".into(), "-c:a".into(), "libmp3lame".into(), "-b:a".into(), abr.clone().into()]);
         }
         other => return Err(format!("Unknown mode: {other}")),
     }
-    args.extend(["-progress".into(), "pipe:1".into(), "-nostats".into(), req.output.clone()]);
-
-    let token = jobs.register(&req.id)?;
-    let mut child = match command(&bin).args(&args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
-        Ok(c) => c,
-        Err(e) => {
-            jobs.finish(&req.id);
-            return Err(format!("Failed to start ffmpeg: {e}"));
-        }
-    };
+    let job = jobs.register(&req.id)?;
+    // Encode next to the target under a scratch name (same extension, so ffmpeg
+    // picks the right format) and rename when it is complete.
+    let part = scratch_name(&output, &req.id);
+    args.extend(["-progress".into(), "pipe:1".into(), "-nostats".into(), part.clone().into_os_string()]);
+    let mut child = command(&bin).args(&args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("Failed to start ffmpeg: {e}"))?;
     let stdout = child.stdout.take().ok_or("no stdout")?;
     let stderr = child.stderr.take().ok_or("no stderr")?;
     let id = req.id.clone();
-    let output = req.output.clone();
 
     tauri::async_runtime::spawn(async move {
         let mut out_lines = BufReader::new(stdout).lines();
@@ -223,7 +232,7 @@ pub async fn start_ffmpeg_job(app: AppHandle, jobs: State<'_, Jobs>, req: Ffmpeg
                 break false;
             }
             tokio::select! {
-                _ = token.cancelled() => break true,
+                _ = job.token.cancelled() => break true,
                 r = out_lines.next_line(), if out_open => match r {
                     Ok(Some(line)) => {
                         if let Some((k, v)) = line.split_once('=') {
@@ -259,33 +268,75 @@ pub async fn start_ffmpeg_job(app: AppHandle, jobs: State<'_, Jobs>, req: Ffmpeg
 
         if cancelled {
             kill_tree(&mut child).await;
-            let _ = tokio::fs::remove_file(&output).await;
             state.status = "cancelled";
         } else {
             match child.wait().await {
-                Ok(st) if st.success() => {
-                    state.status = "done";
-                    state.percent = Some(100.0);
-                    state.output = Some(output.clone());
-                    state.size = tokio::fs::metadata(&output).await.ok().map(|m| m.len());
-                }
+                Ok(st) if st.success() => match atomic::move_into_place(&part, &output, Mode::Replace).and_then(|p| std::fs::metadata(&p).map(|m| (p, m.len()))) {
+                    Ok((saved, size)) => {
+                        let saved = app.state::<Grants>().allow_file(&saved).unwrap_or(saved);
+                        state.status = "done";
+                        state.percent = Some(100.0);
+                        state.output = Some(saved.to_string_lossy().into_owned());
+                        state.size = Some(size);
+                    }
+                    Err(e) => {
+                        state.status = "error";
+                        state.message = Some(format!("The file was converted but could not be saved: {e}"));
+                    }
+                },
                 _ => {
                     state.status = "error";
                     let msg = tail_lines(&err_lines, 3);
-                    state.message = Some(if msg.is_empty() { "ffmpeg failed".into() } else { msg });
+                    super::diag::error("ffmpeg", &msg);
+                    state.message = Some(friendly(&msg));
                 }
             }
         }
-        app.state::<Jobs>().finish(&id);
+        let _ = tokio::fs::remove_file(&part).await; // already gone after a success
+        drop(job);
         let _ = app.emit("ffmpeg-progress", state);
     });
 
     Ok(())
 }
 
+fn scratch_name(output: &std::path::Path, id: &str) -> std::path::PathBuf {
+    let ext = output.extension().and_then(|e| e.to_str()).unwrap_or("tmp");
+    output.with_file_name(format!("{}{id}.{ext}", atomic::TMP_PREFIX))
+}
+
+/// Say what went wrong and what to do about it.
+pub fn friendly(msg: &str) -> String {
+    let l = msg.to_ascii_lowercase();
+    if l.contains("no space left") {
+        "The disk is full. Free some space and try again.".into()
+    } else if l.contains("permission denied") || l.contains("read-only file system") {
+        "ffmpeg can't write to that folder. Choose another place to save.".into()
+    } else if l.contains("unknown encoder") {
+        "This ffmpeg build is missing an encoder this preset needs. Install the full ffmpeg (Settings, Environment).".into()
+    } else if l.contains("moov atom not found") || l.contains("invalid data found") {
+        "This file is damaged or incomplete, so ffmpeg can't read it.".into()
+    } else if l.contains("could not find tag for codec") || l.contains("codec not currently supported in container") {
+        "This format can't hold the original streams without re-encoding. Turn on \"Exact cut\" and try again.".into()
+    } else if l.contains("does not contain any stream") || l.contains("matches no streams") {
+        "This file has no audio or video of the kind this task needs.".into()
+    } else if msg.is_empty() {
+        "ffmpeg stopped without saying why. Try another preset.".into()
+    } else {
+        msg.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_timestamp;
+    use super::{friendly, parse_timestamp, scratch_name};
+
+    #[test]
+    fn scratch_files_are_recognisable() {
+        let p = scratch_name(std::path::Path::new("/v/My clip.mp4"), "ff-1");
+        assert_eq!(p, std::path::Path::new("/v/.mk-tmp-ff-1.mp4"));
+        assert!(friendly("x: No space left on device").contains("disk is full"));
+    }
 
     #[test]
     fn timestamps() {

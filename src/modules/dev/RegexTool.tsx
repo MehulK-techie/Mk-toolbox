@@ -70,9 +70,9 @@ function RegexTester() {
   return (
     <Panel title="Regex tester" actions={result.error ? <Badge tone="err">Invalid</Badge> : <Badge tone={result.matches.length ? 'ok' : 'neutral'}>{result.matches.length} match{result.matches.length === 1 ? '' : 'es'}</Badge>}>
       <div className="flex flex-col gap-3 p-4">
-        <div className="flex items-center gap-2 rounded-lg border border-line bg-panel-2 px-2.5 font-mono focus-within:border-accent/60">
+        <div className="flex items-center gap-2 rounded-lg border border-line bg-raised px-2.5 font-mono focus-within:border-accent/60">
           <span className="text-subtle">/</span>
-          <input className="h-9 flex-1 bg-transparent text-[13px] outline-none" value={pattern} onChange={(e) => setPattern(e.target.value)} spellCheck={false} />
+          <input className="h-9 flex-1 bg-transparent text-body outline-none" value={pattern} onChange={(e) => setPattern(e.target.value)} spellCheck={false} />
           <span className="text-subtle">/{flags}</span>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -82,7 +82,7 @@ function RegexTester() {
               type="button"
               onClick={() => setFlags((fl) => (fl.includes(f) ? fl.replace(f, '') : fl + f))}
               className={cx(
-                'h-6 rounded-md border px-2 font-mono text-[11px] transition-colors',
+                'h-6 rounded-md border px-2 font-mono text-caption transition-colors',
                 flags.includes(f) ? 'border-accent/50 bg-accent/10 text-fg' : 'border-line text-subtle hover:text-fg',
               )}
             >
@@ -90,23 +90,23 @@ function RegexTester() {
             </button>
           ))}
         </div>
-        {result.error && <div className="font-mono text-[12px] text-err">{result.error}</div>}
+        {result.error && <div className="font-mono text-small text-err">{result.error}</div>}
         <div className="relative">
-          <div className="selectable pointer-events-none absolute inset-0 overflow-hidden rounded-lg border border-transparent p-3 font-mono text-[12.5px] leading-relaxed break-words whitespace-pre-wrap text-transparent" aria-hidden>
+          <div className="selectable pointer-events-none absolute inset-0 overflow-hidden rounded-md border border-transparent p-3 font-mono text-small leading-relaxed break-words whitespace-pre-wrap text-transparent" aria-hidden>
             {highlighted}
           </div>
           <textarea className="textarea relative h-40 bg-transparent" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
         </div>
-        <input className="input font-mono" value={replace} onChange={(e) => setReplace(e.target.value)} placeholder="Replacement (optional) — $1, $<name>" />
+        <input className="input font-mono" value={replace} onChange={(e) => setReplace(e.target.value)} placeholder="Replacement (optional): $1, $<name>" />
         {result.replaced != null && (
           <div className="flex items-start gap-2">
-            <pre className="selectable max-h-32 flex-1 overflow-auto rounded-lg border border-line bg-bg p-3 font-mono text-[12px] whitespace-pre-wrap">{result.replaced}</pre>
+            <pre className="selectable max-h-32 flex-1 overflow-auto rounded-lg border border-line bg-canvas p-3 font-mono text-small whitespace-pre-wrap">{result.replaced}</pre>
             <CopyButton text={result.replaced} />
           </div>
         )}
         {result.matches.length > 0 && (
           <div className="selectable max-h-64 overflow-auto rounded-lg border border-line">
-            <table className="w-full font-mono text-[11.5px]">
+            <table className="w-full font-mono text-small">
               <tbody>
                 {result.matches.slice(0, 200).map((m, i) => (
                   <Fragment key={i}>
@@ -252,7 +252,7 @@ function Encoders() {
           </div>
         )}
         {fileInfo ? (
-          <div className="flex items-center gap-2 rounded-lg border border-line bg-panel-2 px-3 py-2 text-[12px]">
+          <div className="flex items-center gap-2 rounded-lg border border-line bg-raised px-3 py-2 text-small">
             <span className="min-w-0 flex-1 truncate">{fileInfo.name}</span>
             <span className="font-mono text-subtle">{formatBytes(fileInfo.size)}</span>
             <Button size="sm" variant="ghost" onClick={() => setFileInfo(null)}>
@@ -264,15 +264,15 @@ function Encoders() {
         )}
         {op === 'hash' ? (
           <>
-            <label className="inline-flex w-fit items-center gap-2 rounded-lg border border-line px-2.5 py-1.5 text-[12px] text-muted hover:text-fg">
+            <label className="inline-flex w-fit items-center gap-2 rounded-lg border border-line px-2.5 py-1.5 text-small text-muted hover:text-fg">
               <FileUp className="size-3.5" /> Hash a file…
               <input type="file" hidden onChange={(e) => e.target.files?.[0] && void hashFile(e.target.files[0])} />
             </label>
             <div className="flex flex-col gap-2">
               {['SHA-256', 'SHA-512', 'SHA-384', 'SHA-1'].map((a) => (
                 <div key={a} className="flex items-start gap-2">
-                  <span className="w-16 shrink-0 pt-2 font-mono text-[11px] text-subtle">{a}</span>
-                  <div className="selectable min-h-8 flex-1 rounded-lg border border-line bg-bg px-2.5 py-1.5 font-mono text-[11.5px] break-all">{hashes[a] ?? '…'}</div>
+                  <span className="w-16 shrink-0 pt-2 font-mono text-caption text-subtle">{a}</span>
+                  <div className="selectable min-h-8 flex-1 rounded-lg border border-line bg-canvas px-2.5 py-1.5 font-mono text-small break-all">{hashes[a] ?? '…'}</div>
                   <CopyButton text={hashes[a] ?? ''} label="" />
                 </div>
               ))}
@@ -280,7 +280,7 @@ function Encoders() {
           </>
         ) : (
           <>
-            {out.error && <div className="text-[12px] text-err">{out.error}</div>}
+            {out.error && <div className="text-small text-err">{out.error}</div>}
             <div className="flex items-start gap-2">
               <textarea className="textarea h-32 flex-1" value={out.text} readOnly placeholder="Output" />
               <CopyButton text={out.text} />

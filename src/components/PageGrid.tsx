@@ -287,7 +287,7 @@ export function PageGrid<T>({ items, getKey, renderThumb, caption, selected, onT
         {tapOrder ? (
           <div data-testid="tap-order-bar" className="animate-reveal flex w-full flex-wrap items-center gap-2 rounded-xl border border-accent/40 bg-accent/[0.06] px-3 py-2">
             <ListOrdered className="size-4 shrink-0 text-accent" />
-            <span className="min-w-0 flex-1 text-[12.5px]">
+            <span className="min-w-0 flex-1 text-body">
               Tap {noun}s in the order you want. <span className="font-mono text-fg">{tapOrder.length}</span>
               <span className="text-subtle"> of {keys.length}</span>
             </span>
@@ -303,7 +303,7 @@ export function PageGrid<T>({ items, getKey, renderThumb, caption, selected, onT
           </div>
         ) : (
           <>
-            <span className="min-w-0 flex-1 text-[12px] text-subtle">
+            <span className="min-w-0 flex-1 text-small text-subtle">
               <span className="hidden md:inline">Drag to reorder, or use the arrows.</span>
               <span className="md:hidden">
                 Hold {/^[aeiou]/.test(noun) ? 'an' : 'a'} {noun}, or drag its ⠿ handle, to move it.
@@ -355,7 +355,7 @@ export function PageGrid<T>({ items, getKey, renderThumb, caption, selected, onT
                     if (!tapOrder) setMoving(key);
                   }}
                   title="Move to position…"
-                  className="touch-exempt absolute top-1.5 left-1.5 flex h-7 min-w-7 items-center justify-center rounded-md bg-black/75 px-1.5 font-mono text-[11.5px] text-white"
+                  className="touch-exempt absolute top-1.5 left-1.5 flex h-7 min-w-7 items-center justify-center rounded-md bg-black/75 px-1.5 font-mono text-small text-white"
                 >
                   #{i + 1}
                 </button>
@@ -371,7 +371,7 @@ export function PageGrid<T>({ items, getKey, renderThumb, caption, selected, onT
                 </button>
                 {order >= 0 && (
                   <span className="animate-pop-in absolute inset-0 flex items-center justify-center bg-accent/25">
-                    <span className="flex size-11 items-center justify-center rounded-full bg-accent font-mono text-[17px] font-semibold text-white shadow-pop">{order + 1}</span>
+                    <span className="flex size-11 items-center justify-center rounded-full bg-accent font-mono text-title font-semibold text-white shadow-pop">{order + 1}</span>
                   </span>
                 )}
               </div>
@@ -389,7 +389,7 @@ export function PageGrid<T>({ items, getKey, renderThumb, caption, selected, onT
                   <Trash2 className="size-3.5" />
                 </CardBtn>
               </div>
-              {caption && <div className="flex min-w-0 items-center gap-1.5 px-0.5 text-[11px]">{caption(item, i)}</div>}
+              {caption && <div className="flex min-w-0 items-center gap-1.5 px-0.5 text-caption">{caption(item, i)}</div>}
             </div>
           );
         })}
@@ -425,7 +425,7 @@ function CardBtn({ label, onClick, children, disabled, danger }: { label: string
         onClick();
       }}
       className={cx(
-        'touch-exempt flex h-9 items-center justify-center rounded-md border border-line bg-panel text-muted transition-colors active:scale-95 disabled:opacity-35 md:h-7',
+        'touch-exempt flex h-9 items-center justify-center rounded-md border border-line bg-card text-muted transition-colors active:scale-95 disabled:opacity-35 md:h-7',
         danger ? 'hover:border-err/40 hover:text-err' : 'hover:border-line-strong hover:text-fg',
       )}
     >
@@ -451,16 +451,16 @@ function MoveDialog({ noun, current, count, onClose, onMove }: { noun: string; c
           e.preventDefault();
           if (valid) onMove(pos);
         }}
-        className="animate-sheet-up pb-safe flex w-full max-w-sm flex-col gap-3 rounded-2xl border border-line bg-panel p-4 shadow-pop sm:animate-pop-in"
+        className="animate-sheet-up pb-safe flex w-full max-w-sm flex-col gap-3 rounded-xl border border-line bg-card p-4 shadow-pop sm:animate-pop-in"
       >
-        <div className="text-[15px] font-semibold">
+        <div className="text-lead font-semibold">
           Move {noun} #{current} to…
         </div>
         <input
           autoFocus
           inputMode="numeric"
           pattern="[0-9]*"
-          className="input h-12 text-center font-mono text-[18px]"
+          className="input h-12 text-center font-mono text-heading"
           placeholder={`1 – ${count}`}
           aria-label="New position"
           value={value}

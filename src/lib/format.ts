@@ -21,14 +21,11 @@ export function formatDuration(sec: number | null | undefined): string {
 
 /** Seconds -> "HH:MM:SS(.mmm)" */
 export function toTimestamp(sec: number, withMs = false): string {
-  const s = Math.max(0, sec);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const r = s % 60;
-  const whole = Math.floor(r);
-  const base = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(whole).padStart(2, '0')}`;
-  if (!withMs) return base;
-  const ms = Math.round((r - whole) * 1000);
+  // Work in whole milliseconds, so 1.9996 becomes 00:00:02 and never "01.1000".
+  const total = withMs ? Math.round(Math.max(0, sec) * 1000) : Math.floor(Math.max(0, sec)) * 1000;
+  const s = Math.floor(total / 1000);
+  const ms = total % 1000;
+  const base = [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((n) => String(n).padStart(2, '0')).join(':');
   return ms ? `${base}.${String(ms).padStart(3, '0')}` : base;
 }
 

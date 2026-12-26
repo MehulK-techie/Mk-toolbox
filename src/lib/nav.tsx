@@ -1,6 +1,30 @@
 import { createContext, useContext } from 'react';
 import {
+  Activity,
+  AudioLines,
+  Binary,
   Braces,
+  CalendarClock,
+  Code,
+  Combine,
+  Crop,
+  Diff,
+  Download,
+  FileCode2,
+  FileOutput,
+  Hash,
+  KeyRound,
+  Lock,
+  Minimize2,
+  Palette,
+  PenLine,
+  RefreshCw,
+  Regex,
+  ScanLine,
+  Scaling,
+  Scissors,
+  Table,
+  Wand,
   Clapperboard,
   Film,
   FileStack,
@@ -17,8 +41,26 @@ import {
 } from 'lucide-react';
 import { isAndroid } from './platform';
 
-export type ModuleId = 'home' | 'pdf' | 'qr' | 'image' | 'ocr' | 'media' | 'reel' | 'transcript' | 'dev' | 'clipboard' | 'whiteboard' | 'api' | 'settings';
+export type ModuleId = 'home' | 'pdf' | 'qr' | 'image' | 'ocr' | 'media' | 'reel' | 'transcript' | 'dev' | 'clipboard' | 'whiteboard' | 'api' | 'activity' | 'settings';
 export type ModuleGroup = 'home' | 'core' | 'dev' | 'system';
+
+export type Category = 'pdf' | 'image' | 'text' | 'media' | 'dev';
+export const CATEGORIES: { id: Category; label: string }[] = [
+  { id: 'pdf', label: 'PDF' },
+  { id: 'image', label: 'Images & QR' },
+  { id: 'text', label: 'Text' },
+  { id: 'media', label: 'Video & audio' },
+  { id: 'dev', label: 'Developer' },
+];
+
+export interface ToolDef {
+  id: string;
+  label: string;
+  /** Sidebar category and icon; screens without a category are not listed as tools. */
+  cat?: Category;
+  icon?: LucideIcon;
+  desktopOnly?: boolean;
+}
 
 export interface ModuleDef {
   id: ModuleId;
@@ -29,7 +71,7 @@ export interface ModuleDef {
   /** Ctrl/⌘ + key ('' = no shortcut, reachable from the palette) */
   key: string;
   group: ModuleGroup;
-  tools: { id: string; label: string }[];
+  tools: ToolDef[];
   /** Needs desktop binaries (yt-dlp, ffmpeg): hidden on Android. */
   desktopOnly?: boolean;
 }
@@ -45,13 +87,13 @@ const ALL_MODULES: ModuleDef[] = [
     key: '1',
     group: 'core',
     tools: [
-      { id: 'merge', label: 'Organize & Merge' },
-      { id: 'convert', label: 'Convert' },
-      { id: 'split', label: 'Split' },
-      { id: 'compress', label: 'Compress' },
-      { id: 'sign', label: 'Stamp & Sign' },
-      { id: 'protect', label: 'Protect' },
-      { id: 'markdown', label: 'Document to PDF' },
+      { id: 'merge', label: 'Organize & merge', cat: 'pdf', icon: Combine },
+      { id: 'convert', label: 'Convert PDF', cat: 'pdf', icon: FileOutput },
+      { id: 'split', label: 'Split', cat: 'pdf', icon: Scissors },
+      { id: 'compress', label: 'Compress PDF', cat: 'pdf', icon: Minimize2 },
+      { id: 'sign', label: 'Sign & stamp', cat: 'pdf', icon: PenLine },
+      { id: 'protect', label: 'Protect & unlock', cat: 'pdf', icon: Lock },
+      { id: 'markdown', label: 'Document to PDF', cat: 'pdf', icon: FileCode2 },
     ],
   },
   {
@@ -63,8 +105,8 @@ const ALL_MODULES: ModuleDef[] = [
     key: '2',
     group: 'core',
     tools: [
-      { id: 'make', label: 'Design' },
-      { id: 'scan', label: 'Scan' },
+      { id: 'make', label: 'QR designer', cat: 'image', icon: QrCode },
+      { id: 'scan', label: 'Scan QR code', cat: 'image', icon: ScanLine },
     ],
   },
   {
@@ -76,9 +118,9 @@ const ALL_MODULES: ModuleDef[] = [
     key: '3',
     group: 'core',
     tools: [
-      { id: 'compress', label: 'Compress to Size' },
-      { id: 'optimize', label: 'Convert & Resize' },
-      { id: 'crop', label: 'Crop & Passport' },
+      { id: 'compress', label: 'Compress to size', cat: 'image', icon: Scaling },
+      { id: 'optimize', label: 'Convert & resize', cat: 'image', icon: RefreshCw },
+      { id: 'crop', label: 'Crop & passport', cat: 'image', icon: Crop },
     ],
   },
   {
@@ -89,7 +131,7 @@ const ALL_MODULES: ModuleDef[] = [
     icon: ScanText,
     key: '4',
     group: 'core',
-    tools: [{ id: 'ocr', label: 'Text Scanner' }],
+    tools: [{ id: 'ocr', label: 'Text scanner', cat: 'text', icon: ScanText }],
   },
   {
     id: 'media',
@@ -100,8 +142,8 @@ const ALL_MODULES: ModuleDef[] = [
     key: '5',
     group: 'core',
     tools: [
-      { id: 'download', label: 'Download' },
-      { id: 'trim', label: 'Trim & Convert' },
+      { id: 'download', label: 'Video downloader', cat: 'media', icon: Download },
+      { id: 'trim', label: 'Trim & convert', cat: 'media', icon: Scissors, desktopOnly: true },
     ],
   },
   {
@@ -112,7 +154,7 @@ const ALL_MODULES: ModuleDef[] = [
     icon: Film,
     key: '6',
     group: 'core',
-    tools: [{ id: 'visualize', label: 'Visualizer' }],
+    tools: [{ id: 'visualize', label: 'Reel visualizer', cat: 'media', icon: Film }],
   },
   {
     id: 'transcript',
@@ -123,7 +165,7 @@ const ALL_MODULES: ModuleDef[] = [
     key: '',
     group: 'core',
     desktopOnly: true,
-    tools: [{ id: 'make', label: 'Transcripts' }],
+    tools: [{ id: 'make', label: 'Transcript maker', cat: 'media', icon: AudioLines, desktopOnly: true }],
   },
   {
     id: 'clipboard',
@@ -133,7 +175,7 @@ const ALL_MODULES: ModuleDef[] = [
     icon: NotebookPen,
     key: '8',
     group: 'core',
-    tools: [{ id: 'history', label: 'Notes' }],
+    tools: [{ id: 'history', label: 'Quick notes', cat: 'text', icon: NotebookPen }],
   },
   {
     id: 'dev',
@@ -144,22 +186,23 @@ const ALL_MODULES: ModuleDef[] = [
     key: '7',
     group: 'dev',
     tools: [
-      { id: 'auto', label: 'Auto-detect' },
-      { id: 'json', label: 'JSON' },
-      { id: 'convert', label: 'JSON/YAML/CSV' },
-      { id: 'jwt', label: 'JWT' },
-      { id: 'diff', label: 'Diff' },
-      { id: 'regex', label: 'Regex & Encode' },
-      { id: 'gen', label: 'Hash & Generate' },
-      { id: 'bits', label: 'Time & Bases' },
-      { id: 'cron', label: 'Cron' },
-      { id: 'color', label: 'Color' },
-      { id: 'card', label: 'Code Card' },
+      { id: 'auto', label: 'Auto-detect', cat: 'dev', icon: Wand },
+      { id: 'json', label: 'JSON', cat: 'dev', icon: Braces },
+      { id: 'convert', label: 'JSON, YAML, CSV', cat: 'dev', icon: Table },
+      { id: 'jwt', label: 'JWT decoder', cat: 'dev', icon: KeyRound },
+      { id: 'diff', label: 'Text diff', cat: 'dev', icon: Diff },
+      { id: 'regex', label: 'Regex & encode', cat: 'dev', icon: Regex },
+      { id: 'gen', label: 'Hash & generate', cat: 'dev', icon: Hash },
+      { id: 'bits', label: 'Time & bases', cat: 'dev', icon: Binary },
+      { id: 'cron', label: 'Cron', cat: 'dev', icon: CalendarClock },
+      { id: 'color', label: 'Color', cat: 'dev', icon: Palette },
+      { id: 'card', label: 'Code card', cat: 'dev', icon: Code },
     ],
   },
-  { id: 'api', label: 'API Tester', short: 'API', blurb: 'Send HTTP requests without CORS errors', icon: Send, key: '', group: 'dev', tools: [{ id: 'lab', label: 'API Tester' }] },
-  { id: 'whiteboard', label: 'Whiteboard', short: 'Board', blurb: 'Sketch diagrams, saved as you go', icon: PenTool, key: '9', group: 'dev', tools: [{ id: 'canvas', label: 'Whiteboard' }] },
-  { id: 'settings', label: 'Settings', short: 'Settings', blurb: 'Theme, Developer Tools, updates', icon: Settings, key: ',', group: 'system', tools: [{ id: 'general', label: 'Settings' }] },
+  { id: 'api', label: 'API Tester', short: 'API', blurb: 'Send HTTP requests without CORS errors', icon: Send, key: '', group: 'dev', tools: [{ id: 'lab', label: 'API tester', cat: 'dev', icon: Send }] },
+  { id: 'whiteboard', label: 'Whiteboard', short: 'Board', blurb: 'Sketch diagrams, saved as you go', icon: PenTool, key: '9', group: 'dev', tools: [{ id: 'canvas', label: 'Whiteboard', cat: 'dev', icon: PenTool }] },
+  { id: 'activity', label: 'Activity', short: 'Activity', blurb: 'Running tasks, results and recent files', icon: Activity, key: '', group: 'system', tools: [{ id: 'log', label: 'Activity' }] },
+  { id: 'settings', label: 'Settings', short: 'Settings', blurb: 'Theme, security, environment, updates', icon: Settings, key: ',', group: 'system', tools: [{ id: 'general', label: 'Settings' }] },
 ];
 
 /** Modules available on this platform (Media Studio needs desktop binaries). */
@@ -167,6 +210,22 @@ export const MODULES: ModuleDef[] = ALL_MODULES.filter((m) => !(isAndroid && m.d
 
 export const moduleById = (id: ModuleId) => MODULES.find((m) => m.id === id) ?? MODULES[0];
 export const hasModule = (id: string): id is ModuleId => MODULES.some((m) => m.id === id);
+/** One entry per tool, as listed in the sidebar and pinned by key. */
+export interface ToolEntry extends ToolDef {
+  key: string;
+  module: ModuleId;
+  cat: Category;
+  icon: LucideIcon;
+}
+export const TOOLS: ToolEntry[] = MODULES.flatMap((m) =>
+  m.tools.flatMap((t) => (t.cat && t.icon && !(isAndroid && t.desktopOnly) ? [{ ...t, cat: t.cat, icon: t.icon, key: `${m.id}/${t.id}`, module: m.id }] : [])),
+);
+export const toolInfo = (module: ModuleId, tool: string | undefined) => TOOLS.find((t) => t.module === module && t.id === tool);
+/** Icon and name for a screen, whether it is a tool or a page like Settings. */
+export function screenInfo(module: ModuleId, tool?: string): { label: string; icon: LucideIcon } {
+  return (tool && toolInfo(module, tool)) || moduleById(module);
+}
+
 export const isDevModule = (id: ModuleId) => moduleById(id).group === 'dev';
 
 /**
@@ -274,7 +333,7 @@ const ALL_COMMANDS: PaletteCommand[] = [
   t('dev', 'auto', 'Auto-detect & decode', 'paste anything smart'),
   t('dev', 'json', 'Format JSON', 'pretty print beautify minify validate'),
   t('dev', 'json', 'JSON Diff', 'compare', { mode: 'diff' }),
-  t('dev', 'convert', 'JSON ⇄ YAML', 'convert config'),
+  t('dev', 'convert', 'JSON to YAML', 'convert config'),
   t('dev', 'convert', 'CSV to JSON', 'table spreadsheet', { from: 'csv' }),
   t('dev', 'jwt', 'Decode JWT', 'token inspect claims'),
   t('dev', 'diff', 'Text Diff', 'compare side by side'),
@@ -292,7 +351,11 @@ const ALL_COMMANDS: PaletteCommand[] = [
   t('clipboard', 'history', 'Quick Notes', 'note jot write clipboard history copy paste pins recent'),
   t('whiteboard', 'canvas', 'Whiteboard', 'excalidraw draw sketch'),
   t('api', 'lab', 'API Tester', 'http rest request curl get post lab'),
+  t('activity', 'log', 'Activity', 'history jobs tasks recent files results downloads'),
   t('settings', 'general', 'Settings', 'preferences'),
+  t('settings', 'general', 'Environment check', 'yt-dlp ffmpeg tesseract whisper binaries install missing', { section: 'environment' }),
+  t('settings', 'general', 'Security & privacy', 'folder access permissions clear clipboard', { section: 'security' }),
+  t('settings', 'general', 'Open logs', 'diagnostics errors debug report', { section: 'diagnostics' }),
   t('settings', 'general', 'Toggle theme', 'dark light system appearance', { section: 'theme' }),
   t('settings', 'general', 'Developer Tools', 'dev mode advanced api json binaries', { section: 'devtools' }),
   t('settings', 'general', 'Check for Updates', 'version upgrade', { section: 'updates' }),

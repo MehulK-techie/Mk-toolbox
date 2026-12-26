@@ -31,12 +31,7 @@ use super::proc::{command, kill_tree, resolve_binary, strip_ansi, tail_lines};
 use super::whisper_models::{self as models, ModelSpec};
 
 fn work_root() -> PathBuf {
-    std::env::temp_dir().join("mk-toolbox").join("whisper")
-}
-
-fn safe_id(id: &str) -> Result<String, String> {
-    let ok = !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    ok.then(|| id.to_string()).ok_or_else(|| "Invalid id".to_string())
+    super::files::work_root().join("whisper")
 }
 
 fn ffmpeg() -> Result<PathBuf, String> {
@@ -125,7 +120,7 @@ pub fn forget_model(path: &Path) {
 fn load_context(path: &Path, allow_gpu: bool) -> Result<(Arc<WhisperContext>, bool), String> {
     // Route whisper.cpp/ggml logging through the (silent) `log` facade instead of stderr.
     whisper_rs::install_logging_hooks();
-    let mut c = cache().lock().map_err(|_| "Whisper engine state is poisoned; restart the app")?;
+    let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(l) = c.as_ref() {
         if l.path == path && (allow_gpu || !l.gpu) {
             return Ok((l.ctx.clone(), l.gpu));
@@ -155,7 +150,9 @@ fn load_context(path: &Path, allow_gpu: bool) -> Result<(Arc<WhisperContext>, bo
 /// Any media → 16 kHz, 16-bit, mono PCM WAV (what whisper.cpp expects).
 pub async fn normalize_audio(input: &Path, wav: &Path, token: &CancellationToken) -> Result<(), String> {
     let mut cmd = command(ffmpeg()?);
-    cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-i"])
+    cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error"])
+        .args(super::ffmpeg::LOCAL_ONLY)
+        .arg("-i")
         .arg(input)
         .args(["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "wav", "-y"])
         .arg(wav);
@@ -556,14 +553,14 @@ pub struct Transcript {
 /// Offline speech-to-text. Progress: `transcribe-progress`; live segments:
 /// `transcribe-segment`; cancel with `cancel_job(id)`.
 #[tauri::command]
-pub async fn transcribe_media(app: AppHandle, jobs: State<'_, Jobs>, req: TranscribeRequest) -> Result<Transcript, String> {
-    if !Path::new(&req.path).is_file() {
-        return Err("Media file not found. It may have been moved or deleted.".into());
-    }
-    let work = work_root().join(safe_id(&req.id)?);
-    let _ = tokio::fs::remove_dir_all(&work).await;
-    tokio::fs::create_dir_all(&work).await.map_err(|e| e.to_string())?;
-    let token = jobs.register(&req.id)?;
+pub async fn transcribe_media(app: AppHandle, jobs: State<'_, Jobs>, grants: State<'_, super::guard::Grants>, mut req: TranscribeRequest) -> Result<Transcript, String> {
+    req.path = grants.file(&req.path)?.to_string_lossy().into_owned();
+    let job = jobs.register(&req.id)?; // also validates the id used as a folder name
+    let token = job.token.clone();
+    std::fs::create_dir_all(work_root()).map_err(|e| e.to_string())?;
+    // Removed on drop, whatever happens below.
+    let scratch = tempfile::Builder::new().prefix(&format!("{}-", req.id)).tempdir_in(work_root()).map_err(|e| e.to_string())?;
+    let work = scratch.path().to_path_buf();
 
     let want_cli = req.engine.as_deref() == Some("cli");
     let cli = whisper_cli();
@@ -575,8 +572,11 @@ pub async fn transcribe_media(app: AppHandle, jobs: State<'_, Jobs>, req: Transc
         (false, Some(why), None) => Err(format!("{why}. Install whisper.cpp or faster-whisper and choose External in Settings → Transcription.")),
         (false, None, _) => builtin(&app, &req, &token, &work).await,
     };
-    jobs.finish(&req.id);
-    let _ = tokio::fs::remove_dir_all(&work).await;
+    if let Err(e) = &result {
+        if e != "Cancelled" {
+            super::diag::error("transcribe", e);
+        }
+    }
     result
 }
 

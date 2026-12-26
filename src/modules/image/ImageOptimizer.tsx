@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, FolderDown, ImageDown, Loader2, Play, ShieldCheck, Trash2, X } from 'lucide-react';
-import { Badge, Button, cx, Dropzone, Field, Segmented, Slider, StatRow, Switch, useToast } from '../../components/ui';
+import { HeaderAction, Badge, Button, cx, Dropzone, Field, Segmented, Slider, StatRow, Switch, useToast } from '../../components/ui';
+import { cancelTask, isCancelled, runTask } from '../../lib/activity';
 import { useIntent } from '../../lib/nav';
 import { errMsg, formatBytes, savings } from '../../lib/format';
 import { encodeImage, EXT, targetSize, type EncodedImage, type EncodeSettings, type OutFormat, type ResizeMode } from '../../lib/imageCodec';
@@ -40,7 +41,7 @@ export default function ImageOptimizer() {
   const [percent, setPercent] = useState(50);
   const [running, setRunning] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const cancel = useRef(false);
+  const taskId = useRef('');
 
   useEffect(() => {
     const f = intent?.data.format;
@@ -71,31 +72,49 @@ export default function ImageOptimizer() {
 
   const run = async () => {
     setRunning(true);
-    cancel.current = false;
     const todo = items.filter((i) => i.out?.key !== key);
     let idx = 0;
-    const workerLoop = async () => {
-      while (idx < todo.length && !cancel.current) {
-        const it = todo[idx++];
-        setItems((arr) => arr.map((x) => (x.id === it.id ? { ...x, status: 'working', error: undefined } : x)));
-        try {
-          const out = await encodeImage(it.file, settings);
-          const url = URL.createObjectURL(new Blob([out.bytes as Uint8Array<ArrayBuffer>], { type: out.mime }));
-          setItems((arr) =>
-            arr.map((x) => {
-              if (x.id !== it.id) return x;
-              if (x.out) URL.revokeObjectURL(x.out.url);
-              return { ...x, status: 'done', out: { ...out, url, key } };
-            }),
-          );
-        } catch (e) {
-          setItems((arr) => arr.map((x) => (x.id === it.id ? { ...x, status: 'error', error: errMsg(e) } : x)));
-        }
-      }
-    };
-    // AVIF/WebP encoders are single-threaded WASM in one worker; 2 lanes keep decode/encode overlapped.
-    await Promise.all([workerLoop(), workerLoop()]);
-    setRunning(false);
+    let finished = 0;
+    let failed = 0;
+    try {
+      await runTask(
+        { title: `Convert ${todo.length} image${todo.length === 1 ? '' : 's'}`, module: 'image', tool: 'optimize' },
+        async ({ id, signal, tick }) => {
+          taskId.current = id;
+          const workerLoop = async () => {
+            while (idx < todo.length && !signal.aborted) {
+              const it = todo[idx++];
+              setItems((arr) => arr.map((x) => (x.id === it.id ? { ...x, status: 'working', error: undefined } : x)));
+              try {
+                const out = await encodeImage(it.file, settings);
+                const url = URL.createObjectURL(new Blob([out.bytes as Uint8Array<ArrayBuffer>], { type: out.mime }));
+                setItems((arr) =>
+                  arr.map((x) => {
+                    if (x.id !== it.id) return x;
+                    if (x.out) URL.revokeObjectURL(x.out.url);
+                    return { ...x, status: 'done', out: { ...out, url, key } };
+                  }),
+                );
+              } catch (e) {
+                setItems((arr) => arr.map((x) => (x.id === it.id ? { ...x, status: 'error', error: errMsg(e) } : x)));
+                failed++;
+              }
+              finished++;
+              tick(finished / todo.length, `${finished} of ${todo.length}`);
+            }
+          };
+          // AVIF/WebP encoders are single-threaded WASM in one worker; 2 lanes keep decode/encode overlapped.
+          await Promise.all([workerLoop(), workerLoop()]);
+          return { message: failed ? `${todo.length - failed} converted, ${failed} failed. Ready to save` : `${todo.length} ready to save` };
+        },
+        (r) => r,
+      );
+    } catch (e) {
+      if (!isCancelled(e)) toast.error(errMsg(e));
+    } finally {
+      setItems((arr) => arr.map((x) => (x.status === 'working' ? { ...x, status: 'queued' } : x)));
+      setRunning(false);
+    }
   };
 
   const saveAll = async () => {
@@ -132,7 +151,14 @@ export default function ImageOptimizer() {
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
       <div className={items.length ? 'flex min-w-0 flex-1 flex-col p-4 md:overflow-y-auto md:p-6' : 'flex min-w-0 flex-1 flex-col md:overflow-y-auto'}>
         <div className={items.length ? 'flex flex-col gap-4' : 'm-auto flex w-full max-w-2xl flex-col gap-4 p-4 md:p-6'}>
-          <Dropzone compact={items.length > 0} accept="image/png,image/jpeg,image/webp,image/avif,image/gif,image/bmp,.png,.jpg,.jpeg,.webp,.avif" onFiles={(f) => void add(f)} title={items.length ? 'Add more images' : 'Drop PNG, JPG or WebP images'} subtitle="Add one photo or a whole batch" icon={<ImageDown className="size-4" />} />
+          <Dropzone
+            compact={items.length > 0}
+            accept="image/png,image/jpeg,image/webp,image/avif,image/gif,image/bmp,.png,.jpg,.jpeg,.webp,.avif"
+            onFiles={(f) => void add(f)}
+            title={items.length ? 'Add more images' : 'Drop PNG, JPG or WebP images'}
+            subtitle="Add one photo or a whole batch"
+            icon={<ImageDown className="size-4" />}
+          />
 
           {items.length > 0 && (
             <>
@@ -152,20 +178,20 @@ export default function ImageOptimizer() {
                     <div
                       key={i.id}
                       onClick={() => setSelected(i.id)}
-                      className={cx('flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0', selected === i.id ? 'bg-ink/[0.05]' : 'bg-panel hover:bg-panel-2')}
+                      className={cx('flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0', selected === i.id ? 'bg-ink/[0.05]' : 'bg-card hover:bg-raised')}
                     >
                       <div className="checker size-10 shrink-0 overflow-hidden rounded-md">
                         <img src={i.url} alt="" className="h-full w-full object-cover" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-[12.5px]">{i.file.name}</div>
-                        <div className="font-mono text-[11px] text-subtle">
+                        <div className="truncate text-body">{i.file.name}</div>
+                        <div className="font-mono text-caption text-subtle">
                           {i.w}×{i.h}
                           {(tw !== i.w || th !== i.h) && ` → ${tw}×${th}`}
                         </div>
                       </div>
-                      <div className="hidden w-20 text-right font-mono text-[12px] text-muted sm:block">{formatBytes(i.file.size)}</div>
-                      <div className="w-16 text-right font-mono text-[12px] text-fg sm:w-20">{i.out ? formatBytes(i.out.bytes.length) : '—'}</div>
+                      <div className="hidden w-20 text-right font-mono text-small text-muted sm:block">{formatBytes(i.file.size)}</div>
+                      <div className="w-16 text-right font-mono text-small text-fg sm:w-20">{i.out ? formatBytes(i.out.bytes.length) : '—'}</div>
                       <div className="w-14 text-right sm:w-20">
                         {i.status === 'working' && <Loader2 className="ml-auto size-3.5 animate-spin text-accent" />}
                         {i.status === 'error' && (
@@ -174,7 +200,7 @@ export default function ImageOptimizer() {
                           </Badge>
                         )}
                         {i.out && i.status === 'done' && (
-                          <span className={cx('font-mono text-[12px]', i.out.bytes.length <= i.file.size ? 'text-ok' : 'text-err')}>{savings(i.file.size, i.out.bytes.length)}</span>
+                          <span className={cx('font-mono text-small', i.out.bytes.length <= i.file.size ? 'text-ok' : 'text-err')}>{savings(i.file.size, i.out.bytes.length)}</span>
                         )}
                       </div>
                       <button
@@ -199,7 +225,7 @@ export default function ImageOptimizer() {
       </div>
 
       {/* Settings appear once there are images to work on. */}
-      <aside hidden={!items.length} className="animate-slide-in w-full shrink-0 border-t border-line bg-sunken p-4 md:w-[300px] md:overflow-y-auto md:border-t-0 md:border-l md:p-5">
+      <aside hidden={!items.length} className="animate-slide-in w-full shrink-0 border-t border-line bg-sidebar p-4 md:w-[300px] md:overflow-y-auto md:border-t-0 md:border-l md:p-5">
         <div className="flex flex-col gap-5">
           <Field label="Preset">
             <div className="flex flex-col gap-1.5" role="radiogroup">
@@ -219,10 +245,13 @@ export default function ImageOptimizer() {
                       setMaxWidth(p.s.maxWidth);
                       setLossless(false);
                     }}
-                    className={cx('flex flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors', on ? 'border-accent/60 bg-accent/[0.07]' : 'border-line bg-panel hover:border-line-strong')}
+                    className={cx(
+                      'flex flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors',
+                      on ? 'border-accent/60 bg-accent/[0.07]' : 'border-line bg-card hover:border-line-strong',
+                    )}
                   >
-                    <span className="text-[12.5px] font-medium">{p.title}</span>
-                    <span className="text-[11px] text-subtle">{p.sub}</span>
+                    <span className="text-body font-medium">{p.title}</span>
+                    <span className="text-caption text-subtle">{p.sub}</span>
                   </button>
                 );
               })}
@@ -248,7 +277,7 @@ export default function ImageOptimizer() {
           </Field>
           {format !== 'png' && format !== 'ico' && !lossless && <Slider label="Quality" min={1} max={100} value={quality} onChange={setQuality} />}
           {(format === 'webp' || format === 'avif') && <Switch checked={lossless} onChange={setLossless} label="Lossless" hint="Larger, pixel-perfect" />}
-          {format === 'ico' && <p className="-mt-2 text-[11.5px] text-subtle">Multi-size icon (16–256 px) for apps and favicons.</p>}
+          {format === 'ico' && <p className="-mt-2 text-small text-subtle">Multi-size icon (16–256 px) for apps and favicons.</p>}
           <Field label="Resize">
             <Segmented
               full
@@ -264,24 +293,26 @@ export default function ImageOptimizer() {
             {resize === 'width' && (
               <div className="flex items-center gap-2">
                 <input type="number" min={16} className="input font-mono" value={maxWidth} onChange={(e) => setMaxWidth(Math.max(16, Number(e.target.value) || 16))} />
-                <span className="text-[12px] text-subtle">px</span>
+                <span className="text-small text-subtle">px</span>
               </div>
             )}
             {resize === 'percent' && <Slider min={5} max={100} value={percent} onChange={setPercent} format={(v) => `${v}%`} label="Scale" />}
           </Field>
-          <div className="flex items-start gap-2 rounded-lg border border-ok/20 bg-ok/[0.05] px-3 py-2.5 text-[11.5px] text-muted">
+          <div className="flex items-start gap-2 rounded-lg border border-ok/20 bg-ok/[0.05] px-3 py-2.5 text-small text-muted">
             <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-ok" />
             <span>EXIF, GPS and camera metadata are always stripped; orientation is baked into the pixels.</span>
           </div>
-          {running ? (
-            <Button variant="danger" size="lg" onClick={() => (cancel.current = true)}>
-              Stop
-            </Button>
-          ) : (
-            <Button variant="primary" size="lg" icon={<Play className="size-4" />} disabled={!items.length || (!stale && items.every((i) => i.out?.key === key))} onClick={() => void run()}>
-              {stale ? 'Re-optimize with new settings' : `Optimize ${items.length || ''}`}
-            </Button>
-          )}
+          <HeaderAction inline>
+            {running ? (
+              <Button variant="danger" onClick={() => cancelTask(taskId.current)}>
+                Cancel
+              </Button>
+            ) : (
+              <Button variant="primary" icon={<Play className="size-4" />} disabled={!items.length || (!stale && items.every((i) => i.out?.key === key))} onClick={() => void run()}>
+                {stale ? 'Convert again' : `Convert ${items.length || ''}`}
+              </Button>
+            )}
+          </HeaderAction>
           <Button size="lg" icon={<FolderDown className="size-4" />} disabled={!totals.count || running} onClick={() => void saveAll()}>
             Save all to folder
           </Button>
@@ -327,20 +358,12 @@ function Compare({ item }: { item: Item }) {
         onPointerMove={(e) => e.buttons === 1 && move(e.clientX)}
       >
         <img src={item.url} alt="Original" className="absolute inset-0 h-full w-full object-contain" draggable={false} />
-        {item.out && (
-          <img
-            src={item.out.url}
-            alt="Optimized"
-            className="absolute inset-0 h-full w-full object-contain"
-            style={{ clipPath: `inset(0 0 0 ${pos}%)` }}
-            draggable={false}
-          />
-        )}
+        {item.out && <img src={item.out.url} alt="Optimized" className="absolute inset-0 h-full w-full object-contain" style={{ clipPath: `inset(0 0 0 ${pos}%)` }} draggable={false} />}
         {item.out && (
           <>
             <div className="pointer-events-none absolute inset-y-0 w-px bg-white/80 shadow-[0_0_8px_rgb(0_0_0/0.8)]" style={{ left: `${pos}%` }} />
-            <span className="absolute top-2 left-2 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[11px] text-white">Original · {formatBytes(item.file.size)}</span>
-            <span className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[11px] text-white">
+            <span className="absolute top-2 left-2 rounded-md bg-black/70 px-2 py-0.5 font-mono text-caption text-white">Original · {formatBytes(item.file.size)}</span>
+            <span className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-black/70 px-2 py-0.5 font-mono text-caption text-white">
               <CheckCircle2 className="size-3 text-ok" /> {item.out.mime.split('/')[1].toUpperCase()} · {formatBytes(item.out.bytes.length)}
             </span>
           </>

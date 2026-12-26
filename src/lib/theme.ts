@@ -1,4 +1,4 @@
-// Light / Dark / System theme. index.html applies the saved choice before the
+// Light / Dark / System theme. public/theme.js applies the saved choice (dark unless changed) before the
 // first paint; this module keeps it in sync afterwards.
 import { useEffect, useSyncExternalStore } from 'react';
 
@@ -9,7 +9,7 @@ const listeners = new Set<() => void>();
 
 export function getThemePref(): ThemePref {
   const v = localStorage.getItem(KEY);
-  return v === 'dark' || v === 'light' ? v : 'system';
+  return v === 'light' || v === 'system' ? v : 'dark';
 }
 
 export function resolvedTheme(pref = getThemePref()): 'dark' | 'light' {
@@ -19,7 +19,7 @@ export function resolvedTheme(pref = getThemePref()): 'dark' | 'light' {
 function apply() {
   const t = resolvedTheme();
   document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#f8f9fb' : '#111215');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#f6f7f9' : '#0b0d12');
   listeners.forEach((l) => l());
 }
 

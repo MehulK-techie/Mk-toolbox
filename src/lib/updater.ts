@@ -1,12 +1,13 @@
 // Updates, two ways:
-//  1. Desktop builds: Tauri's updater plugin (signed latest.json, in-app
-//     install + restart). Imported on demand, so it never touches cold start.
+//  1. Desktop builds: Tauri's updater, driven from Rust (signed latest.json,
+//     newer versions only, in-app install and restart). This page can ask
+//     for a check and an install, but cannot choose the URL or the version.
 //  2. Android, browsers, and desktop builds whose updater can't run (unsigned
 //     dev builds, missing pubkey, broken latest.json): the public GitHub
 //     Releases API, compared by semver, with a direct link to the right
 //     installer / .apk asset.
-import type { Update } from '@tauri-apps/plugin-updater';
-import { openExternal } from './tauri';
+import { readLocal, z } from './schema';
+import { invoke, onEvent, openExternal } from './tauri';
 
 export const RELEASES_URL = 'https://github.com/MehulK-techie/Mk-toolbox/releases';
 export const LATEST_RELEASE_API = 'https://api.github.com/repos/MehulK-techie/Mk-toolbox/releases/latest';
@@ -28,7 +29,6 @@ export interface AvailableUpdate {
   releaseUrl: string;
   /** Best installer for this platform (GitHub source). */
   asset?: ReleaseAsset;
-  handle?: Update;
 }
 
 // ------------------------------------------------------------------ semver
@@ -57,35 +57,18 @@ export function compareSemver(a: string, b: string): number {
 
 /** Asks the signed update endpoint for a newer release. Resolves to null when up to date. */
 export async function checkForUpdate(): Promise<AvailableUpdate | null> {
-  const { check } = await import('@tauri-apps/plugin-updater');
-  const update = await check({ timeout: 15000 });
-  if (!update) return null;
-  const version = update.version.replace(/^v/, '');
-  // The release workflow writes "signed": false into latest.json for unsigned
-  // releases. Missing field means a standard (signed) manifest.
-  const signed = update.rawJson?.signed !== false;
-  return { version, notes: update.body, signed, source: 'native', releaseUrl: `${RELEASES_URL}/tag/v${version}`, handle: update };
+  const u = await invoke<{ version: string; notes: string | null; signed: boolean } | null>('update_check');
+  return u && { version: u.version, notes: u.notes ?? undefined, signed: u.signed, source: 'native', releaseUrl: `${RELEASES_URL}/tag/v${u.version}` };
 }
 
-/**
- * Downloads, verifies and installs the update, then restarts the app.
- * On Windows the installer exits the app by itself before this returns.
- */
-export async function installAndRestart(update: AvailableUpdate, onProgress: (fraction: number | null) => void): Promise<void> {
-  if (!update.handle) throw new Error('This update has to be downloaded from GitHub');
-  let total = 0;
-  let done = 0;
-  await update.handle.downloadAndInstall((e) => {
-    if (e.event === 'Started') {
-      total = e.data.contentLength ?? 0;
-      onProgress(total ? 0 : null);
-    } else if (e.event === 'Progress') {
-      done += e.data.chunkLength;
-      onProgress(total ? Math.min(1, done / total) : null);
-    }
-  });
-  const { relaunch } = await import('@tauri-apps/plugin-process');
-  await relaunch();
+/** Rust downloads, verifies and installs the update it found, then restarts the app. */
+export async function installAndRestart(onProgress: (fraction: number | null) => void): Promise<void> {
+  const stop = await onEvent<{ done: number; total: number | null }>('update-progress', (p) => onProgress(p.total ? Math.min(1, p.done / p.total) : null));
+  try {
+    await invoke('update_install');
+  } finally {
+    stop();
+  }
 }
 
 // --------------------------------------------------------- GitHub fallback
@@ -95,15 +78,7 @@ interface GhAsset {
   browser_download_url: string;
   size: number;
 }
-interface GhRelease {
-  tag_name: string;
-  name?: string;
-  body?: string;
-  html_url: string;
-  draft?: boolean;
-  prerelease?: boolean;
-  assets?: GhAsset[];
-}
+type GhRelease = z.output<typeof ghRelease>;
 
 /** Pick the installer a person on this platform should download. */
 export function pickAsset(assets: GhAsset[], platform: string, arch: string): ReleaseAsset | undefined {
@@ -138,6 +113,14 @@ function ghError(status: number, remaining: string | null): string {
 }
 
 const GH_CACHE = 'mk.update.github';
+const onGitHub = z.string().check(z.startsWith('https://github.com/MehulK-techie/Mk-toolbox/'));
+const ghRelease = z.object({
+  tag_name: z.string().check(z.regex(/^v?\d+\.\d+\.\d+/)),
+  body: z.optional(z.nullable(z.string())),
+  html_url: onGitHub,
+  assets: z.optional(z.array(z.object({ name: z.string(), browser_download_url: onGitHub, size: z.number() }))),
+});
+const ghCache = z.nullable(z.object({ at: z.number(), rel: ghRelease }));
 
 /**
  * Unauthenticated GitHub API calls are limited to 60 an hour per IP (shared by
@@ -146,7 +129,7 @@ const GH_CACHE = 'mk.update.github';
  */
 async function latestRelease(maxAgeMs: number): Promise<GhRelease> {
   try {
-    const hit = JSON.parse(localStorage.getItem(GH_CACHE) || 'null') as { at: number; rel: GhRelease } | null;
+    const hit = readLocal(GH_CACHE, ghCache, null);
     if (hit && Date.now() - hit.at < maxAgeMs) return hit.rel;
   } catch {
     /* ignore */
@@ -162,7 +145,9 @@ async function latestRelease(maxAgeMs: number): Promise<GhRelease> {
     window.clearTimeout(timer);
   }
   if (!res.ok) throw new Error(ghError(res.status, res.headers.get('x-ratelimit-remaining')));
-  const full = (await res.json()) as GhRelease;
+  const parsed = z.safeParse(ghRelease, await res.json());
+  if (!parsed.success) throw new Error('GitHub sent an answer this version does not understand');
+  const full = parsed.data;
   // Keep only what the app needs (release bodies and asset lists can be large).
   const rel: GhRelease = { tag_name: full.tag_name, body: full.body?.slice(0, 4000), html_url: full.html_url, assets: (full.assets ?? []).map(({ name, browser_download_url, size }) => ({ name, browser_download_url, size })) };
   try {

@@ -40,7 +40,7 @@ export default function ClipboardModule() {
         <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
           <ClipboardHistory />
         </div>
-        <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-[12px] text-subtle">
+        <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-small text-subtle">
           <Switch checked={persist} onChange={(v) => clipboardStore.setPersist(v)} label="Keep history after restart" hint="Off: history lives only until you close the app" />
           <span className="flex items-center gap-1.5">
             <ShieldCheck className="size-3.5 text-ok" /> Stored only on this device
@@ -63,14 +63,14 @@ function NoteComposer() {
   return (
     <form
       data-testid="note-composer"
-      className="mx-auto flex w-full max-w-3xl flex-col gap-2 rounded-xl border border-line bg-panel p-2 shadow-[var(--shadow-card)]"
+      className="mx-auto flex w-full max-w-3xl flex-col gap-2 rounded-xl border border-line bg-card p-2 shadow-[var(--shadow-card)]"
       onSubmit={(e) => {
         e.preventDefault();
         save();
       }}
     >
       <textarea
-        className="min-h-[64px] w-full resize-none bg-transparent px-2 py-1.5 text-[14px] leading-relaxed outline-none placeholder:text-subtle max-md:text-[16px]"
+        className="min-h-[64px] w-full resize-none bg-transparent px-2 py-1.5 text-lead leading-relaxed outline-none placeholder:text-subtle max-md:text-title"
         placeholder="Write a quick note…"
         aria-label="New note"
         value={text}
