@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { FolderOpen, Scissors } from 'lucide-react';
-import { Button, cx, Field, Segmented, Switch, useToast } from '../../components/ui';
+import { HeaderAction, Button, cx, Field, Segmented, Switch, useToast } from '../../components/ui';
 import { isCancelled, runTask, saved } from '../../lib/activity';
 import { errMsg, formatBytes } from '../../lib/format';
 import { loadPdfLib, parseRanges, PDF_FILTER, savePdf } from '../../lib/pdf';
@@ -152,16 +152,17 @@ export default function SplitTool() {
               <span className="text-subtle">Load a PDF to preview the result</span>
             )}
           </div>
-          <Button
-            variant="primary"
-            size="lg"
-            icon={mode === 'ranges' && !separate ? <Scissors className="size-4" /> : <FolderOpen className="size-4" />}
-            disabled={!pdf || !!parsed.error}
-            loading={busy}
-            onClick={() => void run()}
-          >
-            {mode === 'ranges' && !separate ? 'Extract pages' : 'Split into folder'}
-          </Button>
+          <HeaderAction inline>
+            <Button
+              variant="primary"
+              icon={mode === 'ranges' && !separate ? <Scissors className="size-4" /> : <FolderOpen className="size-4" />}
+              disabled={!pdf || !!parsed.error}
+              loading={busy}
+              onClick={() => void run()}
+            >
+              {mode === 'ranges' && !separate ? 'Extract pages' : 'Split into folder'}
+            </Button>
+          </HeaderAction>
         </>
       }
     />

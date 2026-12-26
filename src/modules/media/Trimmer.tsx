@@ -276,7 +276,7 @@ export default function Trimmer() {
                     )
                   }
                 >
-                  <span className="block truncate font-mono">{job.output}</span>
+                  <span className="mb-2 block truncate font-mono">{job.output}</span>
                   <StatRow
                     items={[
                       { label: 'Before', value: formatBytes(probe.size) },

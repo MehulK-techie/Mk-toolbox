@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, FolderDown, ImageDown, Loader2, Play, ShieldCheck, Trash2, X } from 'lucide-react';
-import { Badge, Button, cx, Dropzone, Field, Segmented, Slider, StatRow, Switch, useToast } from '../../components/ui';
+import { HeaderAction, Badge, Button, cx, Dropzone, Field, Segmented, Slider, StatRow, Switch, useToast } from '../../components/ui';
 import { cancelTask, isCancelled, runTask } from '../../lib/activity';
 import { useIntent } from '../../lib/nav';
 import { errMsg, formatBytes, savings } from '../../lib/format';
@@ -302,15 +302,17 @@ export default function ImageOptimizer() {
             <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-ok" />
             <span>EXIF, GPS and camera metadata are always stripped; orientation is baked into the pixels.</span>
           </div>
-          {running ? (
-            <Button variant="danger" size="lg" onClick={() => cancelTask(taskId.current)}>
-              Stop
-            </Button>
-          ) : (
-            <Button variant="primary" size="lg" icon={<Play className="size-4" />} disabled={!items.length || (!stale && items.every((i) => i.out?.key === key))} onClick={() => void run()}>
-              {stale ? 'Re-optimize with new settings' : `Optimize ${items.length || ''}`}
-            </Button>
-          )}
+          <HeaderAction inline>
+            {running ? (
+              <Button variant="danger" onClick={() => cancelTask(taskId.current)}>
+                Cancel
+              </Button>
+            ) : (
+              <Button variant="primary" icon={<Play className="size-4" />} disabled={!items.length || (!stale && items.every((i) => i.out?.key === key))} onClick={() => void run()}>
+                {stale ? 'Convert again' : `Convert ${items.length || ''}`}
+              </Button>
+            )}
+          </HeaderAction>
           <Button size="lg" icon={<FolderDown className="size-4" />} disabled={!totals.count || running} onClick={() => void saveAll()}>
             Save all to folder
           </Button>

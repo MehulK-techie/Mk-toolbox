@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { readClipboardImage } from '../../lib/clipboardImage';
 import { Camera, ClipboardPaste, Crop, FileCheck2, FileDown, FileText, ScanText, Wand2, X } from 'lucide-react';
-import { Badge, Button, CopyButton, cx, Dropzone, Field, Progress, Segmented, Switch, ToolHeader, useToast, Workbench } from '../../components/ui';
+import { HeaderAction, Badge, Button, CopyButton, cx, Dropzone, Field, Progress, Segmented, Switch, ToolHeader, useToast, Workbench } from '../../components/ui';
 import { isCancelled, runTask, saved } from '../../lib/activity';
 import { useInbox } from '../../lib/inbox';
 import { closePdf, isPasswordError, isPdf, openPdfJs, parseRanges, PDF_FILTER, readFile, renderPage, thumbnail } from '../../lib/pdf';
@@ -345,227 +345,231 @@ export default function OcrTool() {
     <>
       <ToolHeader
         title="Photo & PDF Text Scanner"
-        description={`Paste a screenshot (${shortcut('V')}), take a photo of your notes or open a scanned PDF, and get text you can edit and copy. English and Hindi.`}
+        description={`Turn a screenshot, photo or scanned PDF into text you can edit. English and Hindi.`}
         actions={<Badge tone={native ? 'ok' : 'neutral'}>{native ? 'Native tesseract available' : 'Bundled engine (tesseract.js)'}</Badge>}
       />
-      <div className="@container flex min-h-0 flex-1 flex-col overflow-y-auto @3xl:flex-row @3xl:overflow-hidden">
-        <div className="flex min-w-0 flex-1 flex-col gap-4 p-4 @3xl:min-h-0 @3xl:overflow-y-auto md:p-6">
-          {!src ? (
-            <>
-              <Dropzone
-                accept="image/*,.pdf,application/pdf"
-                multiple={false}
-                onFiles={(f) => take(f[0])}
-                title={`Drop an image or a scanned PDF, or press ${shortcut('V')}`}
-                subtitle="PNG, JPG, WebP, BMP, PDF…"
-                icon={<ScanText className="size-4" />}
-              />
-              <div className="flex flex-wrap justify-center gap-2">
-                <Button icon={<ClipboardPaste className="size-3.5" />} onClick={() => void pasteNative()}>
-                  Paste from clipboard
-                </Button>
-                <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-control px-3 text-body font-medium md:hidden">
-                  <Camera className="size-4" /> Take photo
-                  <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => e.target.files?.[0] && take(e.target.files[0])} />
-                </label>
-              </div>
-            </>
-          ) : (
-            <Workbench
-              labels={['Image', 'Text']}
-              mobileTab={paneTab}
-              onMobileTab={setPaneTab}
-              left={
-                <div className="relative flex min-h-[300px] flex-1 flex-col overflow-hidden rounded-xl border border-line">
-                  <div className="flex h-10 items-center gap-2 border-b border-line bg-card px-3 text-small">
-                    {src.pdf && <FileText className="size-3.5 shrink-0 text-accent" />}
-                    <span className="min-w-0 flex-1 truncate text-muted">{src.name}</span>
-                    {src.pdf && <Badge>{src.pdf.pages} pages</Badge>}
-                    {!src.pdf && crop && (
-                      <button type="button" className="touch-exempt text-small text-accent" onClick={() => setCrop(null)}>
-                        Clear crop
+      <div className="@container flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @3xl:flex-row @3xl:overflow-hidden">
+          <div className="flex min-w-0 flex-1 flex-col gap-4 p-4 @3xl:min-h-0 @3xl:overflow-y-auto md:p-6">
+            {!src ? (
+              <>
+                <Dropzone
+                  accept="image/*,.pdf,application/pdf"
+                  multiple={false}
+                  onFiles={(f) => take(f[0])}
+                  title={`Drop an image or a scanned PDF, or press ${shortcut('V')}`}
+                  subtitle="PNG, JPG, WebP, BMP, PDF…"
+                  icon={<ScanText className="size-4" />}
+                />
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button icon={<ClipboardPaste className="size-3.5" />} onClick={() => void pasteNative()}>
+                    Paste from clipboard
+                  </Button>
+                  <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-control px-3 text-body font-medium md:hidden">
+                    <Camera className="size-4" /> Take photo
+                    <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => e.target.files?.[0] && take(e.target.files[0])} />
+                  </label>
+                </div>
+              </>
+            ) : (
+              <Workbench
+                labels={['Image', 'Text']}
+                mobileTab={paneTab}
+                onMobileTab={setPaneTab}
+                left={
+                  <div className="relative flex min-h-[300px] flex-1 flex-col overflow-hidden rounded-xl border border-line">
+                    <div className="flex h-10 items-center gap-2 border-b border-line bg-card px-3 text-small">
+                      {src.pdf && <FileText className="size-3.5 shrink-0 text-accent" />}
+                      <span className="min-w-0 flex-1 truncate text-muted">{src.name}</span>
+                      {src.pdf && <Badge>{src.pdf.pages} pages</Badge>}
+                      {!src.pdf && crop && (
+                        <button type="button" className="touch-exempt text-small text-accent" onClick={() => setCrop(null)}>
+                          Clear crop
+                        </button>
+                      )}
+                      <button type="button" title="Remove" className="touch-exempt rounded p-1 text-subtle hover:bg-ink/10 hover:text-fg" onClick={() => replaceSrc(null)}>
+                        <X className="size-3.5" />
                       </button>
+                    </div>
+                    <div className="checker flex flex-1 items-center justify-center overflow-auto p-3">
+                      {src.pdf ? <img src={src.url} alt="" className="max-h-full max-w-full object-contain" /> : <CropArea url={src.url} crop={crop} onCrop={setCrop} enhance={enhance} />}
+                    </div>
+                    {!src.pdf && (
+                      <div className="flex items-center gap-1.5 border-t border-line bg-card px-3 py-1.5 text-caption text-subtle">
+                        <Crop className="size-3" /> Drag on the image to OCR only that region
+                      </div>
                     )}
-                    <button type="button" title="Remove" className="touch-exempt rounded p-1 text-subtle hover:bg-ink/10 hover:text-fg" onClick={() => replaceSrc(null)}>
-                      <X className="size-3.5" />
-                    </button>
                   </div>
-                  <div className="checker flex flex-1 items-center justify-center overflow-auto p-3">
-                    {src.pdf ? <img src={src.url} alt="" className="max-h-full max-w-full object-contain" /> : <CropArea url={src.url} crop={crop} onCrop={setCrop} enhance={enhance} />}
-                  </div>
-                  {!src.pdf && (
-                    <div className="flex items-center gap-1.5 border-t border-line bg-card px-3 py-1.5 text-caption text-subtle">
-                      <Crop className="size-3" /> Drag on the image to OCR only that region
-                    </div>
-                  )}
-                </div>
-              }
-              right={
-                <div className="flex min-h-[300px] flex-1 flex-col gap-2">
-                  {progress && (
-                    <div className="flex flex-col gap-1.5">
-                      <Progress value={progress.p * 100} indeterminate={progress.p <= 0} />
-                      <span className="text-small text-subtle first-letter:uppercase">{progress.status}…</span>
-                    </div>
-                  )}
-                  {chips.length > 0 && (
-                    <div className="flex max-h-20 flex-wrap gap-1 overflow-y-auto">
-                      {chips.map((r) => (
-                        <span
-                          key={r.n}
-                          title={{ queued: 'Waiting', running: 'Working…', text: 'Used the PDF’s own text', ocr: 'Recognized with OCR', error: 'Failed' }[r.status]}
-                          className={cx(
-                            'inline-flex h-5 min-w-7 items-center justify-center rounded-md border px-1 font-mono text-caption transition-colors duration-300',
-                            r.status === 'queued' && 'border-line text-subtle',
-                            r.status === 'running' && 'animate-pulse border-accent/60 text-accent',
-                            r.status === 'text' && 'border-ok/30 bg-ok/10 text-ok',
-                            r.status === 'ocr' && 'border-accent/30 bg-accent/10 text-accent',
-                            r.status === 'error' && 'border-err/40 bg-err/10 text-err',
-                          )}
-                        >
-                          {r.n}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <textarea
-                    className="textarea min-h-[240px] flex-1"
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    placeholder="Recognized text appears here. Editable; Smart Cleanup toggles re-apply to the original result."
-                    lang={langs.includes('hin') ? 'hi' : 'en'}
-                  />
-                  {meta && (
-                    <div className="flex flex-wrap items-center gap-2 text-small text-subtle">
-                      <Badge>{meta.engine === 'native' ? 'native tesseract' : meta.engine === 'text-layer' ? 'PDF text layer' : 'tesseract.js'}</Badge>
-                      {meta.confidence != null && <span>confidence {Math.round(meta.confidence)}%</span>}
-                      <span>{text.length} chars</span>
-                      {meta.note && <span className="text-warn">{meta.note}</span>}
-                    </div>
-                  )}
-                </div>
-              }
-            />
-          )}
-        </div>
-        <aside className="shrink-0 border-line bg-sidebar p-4 @max-3xl:border-t @3xl:w-[290px] @3xl:overflow-y-auto @3xl:border-l md:p-5">
-          <div className="flex flex-col gap-5">
-            <Field label="Languages">
-              <div className="flex gap-2">
-                {(['eng', 'hin'] as OcrLang[]).map((l) => (
-                  <button
-                    key={l}
-                    type="button"
-                    onClick={() => setLangs((ls) => (ls.includes(l) ? (ls.length > 1 ? ls.filter((x) => x !== l) : ls) : [...ls, l]))}
-                    className={cx(
-                      'h-8 flex-1 rounded-lg border text-body transition-[background-color,border-color,color,transform] active:scale-[0.97]',
-                      langs.includes(l) ? 'border-accent/50 bg-accent/10 text-fg' : 'border-line text-muted hover:text-fg',
+                }
+                right={
+                  <div className="flex min-h-[300px] flex-1 flex-col gap-2">
+                    {progress && (
+                      <div className="flex flex-col gap-1.5">
+                        <Progress value={progress.p * 100} indeterminate={progress.p <= 0} />
+                        <span className="text-small text-subtle first-letter:uppercase">{progress.status}…</span>
+                      </div>
                     )}
-                  >
-                    {l === 'eng' ? 'English' : 'हिन्दी'}
-                  </button>
-                ))}
-              </div>
-            </Field>
-            <Field label="Engine">
-              <Segmented
-                full
-                size="sm"
-                value={engine}
-                onChange={setEngine}
-                options={[
-                  { value: 'auto', label: 'Auto' },
-                  { value: 'bundled', label: 'Bundled' },
-                  { value: 'native', label: 'Native', disabled: !native },
-                ]}
+                    {chips.length > 0 && (
+                      <div className="flex max-h-20 flex-wrap gap-1 overflow-y-auto">
+                        {chips.map((r) => (
+                          <span
+                            key={r.n}
+                            title={{ queued: 'Waiting', running: 'Working…', text: 'Used the PDF’s own text', ocr: 'Recognized with OCR', error: 'Failed' }[r.status]}
+                            className={cx(
+                              'inline-flex h-5 min-w-7 items-center justify-center rounded-md border px-1 font-mono text-caption transition-colors duration-300',
+                              r.status === 'queued' && 'border-line text-subtle',
+                              r.status === 'running' && 'animate-pulse border-accent/60 text-accent',
+                              r.status === 'text' && 'border-ok/30 bg-ok/10 text-ok',
+                              r.status === 'ocr' && 'border-accent/30 bg-accent/10 text-accent',
+                              r.status === 'error' && 'border-err/40 bg-err/10 text-err',
+                            )}
+                          >
+                            {r.n}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <textarea
+                      className="textarea min-h-[240px] flex-1"
+                      value={text}
+                      onChange={(e) => setText(e.target.value)}
+                      placeholder="Recognized text appears here. Editable; Smart Cleanup toggles re-apply to the original result."
+                      lang={langs.includes('hin') ? 'hi' : 'en'}
+                    />
+                    {meta && (
+                      <div className="flex flex-wrap items-center gap-2 text-small text-subtle">
+                        <Badge>{meta.engine === 'native' ? 'native tesseract' : meta.engine === 'text-layer' ? 'PDF text layer' : 'tesseract.js'}</Badge>
+                        {meta.confidence != null && <span>confidence {Math.round(meta.confidence)}%</span>}
+                        <span>{text.length} chars</span>
+                        {meta.note && <span className="text-warn">{meta.note}</span>}
+                      </div>
+                    )}
+                  </div>
+                }
               />
-              <span className="text-caption text-subtle">Auto uses native tesseract when installed, else the bundled WASM engine.</span>
-            </Field>
-            {src?.pdf && (
-              <div className="animate-reveal flex flex-col gap-3 rounded-xl border border-line bg-card p-3">
-                <Field label="Pages">
-                  <Segmented
-                    full
-                    size="sm"
-                    value={scope}
-                    onChange={setScope}
-                    options={[
-                      { value: 'all', label: `All ${src.pdf.pages}` },
-                      { value: 'range', label: 'Range' },
-                    ]}
-                  />
-                </Field>
-                {scope === 'range' && <input className="input font-mono" autoFocus placeholder={`e.g. 1-5, 8 (of ${src.pdf.pages})`} value={range} onChange={(e) => setRange(e.target.value)} />}
-                <Switch checked={forceOcr} onChange={setForceOcr} label="Always OCR" hint="Ignore the PDF's own text layer" />
-              </div>
             )}
-            {src && !src.pdf && (
-              <Field label="Scan enhancement">
+          </div>
+          <aside className="shrink-0 border-line bg-sidebar p-4 @max-3xl:border-t @3xl:w-[290px] @3xl:overflow-y-auto @3xl:border-l md:p-5">
+            <div className="flex flex-col gap-5">
+              <Field label="Languages">
+                <div className="flex gap-2">
+                  {(['eng', 'hin'] as OcrLang[]).map((l) => (
+                    <button
+                      key={l}
+                      type="button"
+                      onClick={() => setLangs((ls) => (ls.includes(l) ? (ls.length > 1 ? ls.filter((x) => x !== l) : ls) : [...ls, l]))}
+                      className={cx(
+                        'h-8 flex-1 rounded-lg border text-body transition-[background-color,border-color,color,transform] active:scale-[0.97]',
+                        langs.includes(l) ? 'border-accent/50 bg-accent/10 text-fg' : 'border-line text-muted hover:text-fg',
+                      )}
+                    >
+                      {l === 'eng' ? 'English' : 'हिन्दी'}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+              <Field label="Engine">
                 <Segmented
                   full
                   size="sm"
-                  value={enhance}
-                  onChange={setEnhance}
+                  value={engine}
+                  onChange={setEngine}
                   options={[
-                    { value: 'off', label: 'Original' },
-                    { value: 'contrast', label: 'Contrast' },
-                    { value: 'bw', label: 'B&W scan' },
+                    { value: 'auto', label: 'Auto' },
+                    { value: 'bundled', label: 'Bundled' },
+                    { value: 'native', label: 'Native', disabled: !native },
                   ]}
                 />
-                <span className="text-caption text-subtle">Clean black-and-white often helps photos of paper and low-contrast screenshots.</span>
+                <span className="text-caption text-subtle">Auto uses native tesseract when installed, else the bundled WASM engine.</span>
               </Field>
-            )}
-            <div className="flex flex-col gap-3 rounded-xl border border-line bg-card p-3">
-              <span className="label flex items-center gap-1.5">
-                <Wand2 className="size-3" /> Smart Cleanup
-              </span>
-              <Switch
-                checked={clean.mergeWraps}
-                onChange={(v) => setClean((c) => ({ ...c, mergeWraps: v }))}
-                label="Merge broken line wraps"
-                hint="Rejoin sentences split by columns; fixes hyphen-ated words"
-              />
-              <Switch
-                checked={clean.preserveIndent}
-                onChange={(v) => setClean((c) => ({ ...c, preserveIndent: v }))}
-                label="Preserve indentation"
-                hint="For code: keeps leading spaces (re-run to apply)"
-              />
-              <Switch checked={clean.trim} onChange={(v) => setClean((c) => ({ ...c, trim: v }))} label="Auto-trim whitespace" hint="Trailing spaces, extra blank lines" />
+              {src?.pdf && (
+                <div className="animate-reveal flex flex-col gap-3 rounded-xl border border-line bg-card p-3">
+                  <Field label="Pages">
+                    <Segmented
+                      full
+                      size="sm"
+                      value={scope}
+                      onChange={setScope}
+                      options={[
+                        { value: 'all', label: `All ${src.pdf.pages}` },
+                        { value: 'range', label: 'Range' },
+                      ]}
+                    />
+                  </Field>
+                  {scope === 'range' && <input className="input font-mono" autoFocus placeholder={`e.g. 1-5, 8 (of ${src.pdf.pages})`} value={range} onChange={(e) => setRange(e.target.value)} />}
+                  <Switch checked={forceOcr} onChange={setForceOcr} label="Always OCR" hint="Ignore the PDF's own text layer" />
+                </div>
+              )}
+              {src && !src.pdf && (
+                <Field label="Scan enhancement">
+                  <Segmented
+                    full
+                    size="sm"
+                    value={enhance}
+                    onChange={setEnhance}
+                    options={[
+                      { value: 'off', label: 'Original' },
+                      { value: 'contrast', label: 'Contrast' },
+                      { value: 'bw', label: 'B&W scan' },
+                    ]}
+                  />
+                  <span className="text-caption text-subtle">Clean black-and-white often helps photos of paper and low-contrast screenshots.</span>
+                </Field>
+              )}
+              <div className="flex flex-col gap-3 rounded-xl border border-line bg-card p-3">
+                <span className="label flex items-center gap-1.5">
+                  <Wand2 className="size-3" /> Smart Cleanup
+                </span>
+                <Switch
+                  checked={clean.mergeWraps}
+                  onChange={(v) => setClean((c) => ({ ...c, mergeWraps: v }))}
+                  label="Merge broken line wraps"
+                  hint="Rejoin sentences split by columns; fixes hyphen-ated words"
+                />
+                <Switch
+                  checked={clean.preserveIndent}
+                  onChange={(v) => setClean((c) => ({ ...c, preserveIndent: v }))}
+                  label="Preserve indentation"
+                  hint="For code: keeps leading spaces (re-run to apply)"
+                />
+                <Switch checked={clean.trim} onChange={(v) => setClean((c) => ({ ...c, trim: v }))} label="Auto-trim whitespace" hint="Trailing spaces, extra blank lines" />
+              </div>
+              <HeaderAction inline>
+                <Button variant="primary" icon={<ScanText className="size-4" />} disabled={!src || busy} loading={!!progress && !building} onClick={() => void run()}>
+                  Extract text
+                </Button>
+              </HeaderAction>
+              <div className="grid grid-cols-2 gap-2">
+                <CopyButton text={text} label="Copy Text" size="md" />
+                <CopyButton text={text ? toMarkdown(text) : ''} label="Copy Markdown" size="md" />
+                <Button
+                  icon={<FileCheck2 className="size-3.5" />}
+                  disabled={!results.some((r) => r.status === 'ocr' || r.status === 'text') || busy}
+                  loading={building === 'searchable'}
+                  onClick={() => void saveSearchable()}
+                  title="Original look, with an invisible text layer you can search and select"
+                >
+                  Searchable PDF
+                </Button>
+                <Button
+                  icon={<FileText className="size-3.5" />}
+                  disabled={!text || busy}
+                  loading={building === 'clean'}
+                  onClick={() => void saveClean()}
+                  title="The cleaned-up text as a tidy text-only PDF"
+                >
+                  Clean PDF
+                </Button>
+                <Button icon={<FileDown className="size-3.5" />} disabled={!text} onClick={() => void save('txt')}>
+                  .txt
+                </Button>
+                <Button icon={<FileDown className="size-3.5" />} disabled={!text} onClick={() => void save('md')}>
+                  .md
+                </Button>
+              </div>
             </div>
-            <Button variant="primary" size="lg" icon={<ScanText className="size-4" />} disabled={!src || busy} loading={!!progress && !building} onClick={() => void run()}>
-              Extract text
-            </Button>
-            <div className="grid grid-cols-2 gap-2">
-              <CopyButton text={text} label="Copy Text" size="md" />
-              <CopyButton text={text ? toMarkdown(text) : ''} label="Copy Markdown" size="md" />
-              <Button
-                icon={<FileCheck2 className="size-3.5" />}
-                disabled={!results.some((r) => r.status === 'ocr' || r.status === 'text') || busy}
-                loading={building === 'searchable'}
-                onClick={() => void saveSearchable()}
-                title="Original look, with an invisible text layer you can search and select"
-              >
-                Searchable PDF
-              </Button>
-              <Button
-                icon={<FileText className="size-3.5" />}
-                disabled={!text || busy}
-                loading={building === 'clean'}
-                onClick={() => void saveClean()}
-                title="The cleaned-up text as a tidy text-only PDF"
-              >
-                Clean PDF
-              </Button>
-              <Button icon={<FileDown className="size-3.5" />} disabled={!text} onClick={() => void save('txt')}>
-                .txt
-              </Button>
-              <Button icon={<FileDown className="size-3.5" />} disabled={!text} onClick={() => void save('md')}>
-                .md
-              </Button>
-            </div>
-          </div>
-        </aside>
+          </aside>
+        </div>
       </div>
     </>
   );

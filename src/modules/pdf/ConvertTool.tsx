@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PDFDict, PDFDocument, PDFName, PDFString, PDFHexString, rgb, StandardFonts } from '@cantoo/pdf-lib';
 import { Braces, CheckSquare, Eraser, FileDown, FileImage, FileText, ImagePlus, Images, RotateCcw, RotateCw, ScanText, Square, Trash2, Type } from 'lucide-react';
-import { Badge, Button, CopyButton, cx, Dropzone, Field, Progress, Segmented, Slider, Switch, useToast } from '../../components/ui';
+import { HeaderAction, Badge, Button, CopyButton, cx, Dropzone, Field, Progress, Segmented, Slider, Switch, useToast } from '../../components/ui';
 import { isCancelled, runTask, saved } from '../../lib/activity';
 import { useIntent, useNav } from '../../lib/nav';
 import { errMsg, formatBytes, uid } from '../../lib/format';
@@ -536,9 +536,11 @@ function PdfToImages({ state }: { state: ReturnType<typeof usePdfFile> }) {
             />
           </Field>
           {fmt !== 'png' && <Slider label="Quality" min={50} max={100} value={quality} onChange={setQuality} format={(v) => `${v}%`} />}
-          <Button variant="primary" size="lg" icon={<FileImage className="size-4" />} disabled={!pdf} loading={progress != null} onClick={() => void run()}>
-            Export {picked.size ? `${picked.size} selected` : 'all'} page{pages.length === 1 ? '' : 's'}
-          </Button>
+          <HeaderAction inline>
+            <Button variant="primary" icon={<FileImage className="size-4" />} disabled={!pdf} loading={progress != null} onClick={() => void run()}>
+              Export {picked.size ? `${picked.size} selected` : 'all'} page{pages.length === 1 ? '' : 's'}
+            </Button>
+          </HeaderAction>
           <p className="text-small leading-relaxed text-subtle">Pages are rendered locally with pdf.js. Use 300 DPI for print, 600 DPI for tiny text or diagrams.</p>
         </>
       }
@@ -659,9 +661,11 @@ function ExtractText({ state }: { state: ReturnType<typeof usePdfFile> }) {
           </Field>
           <Switch checked={ocr} onChange={setOcr} label="OCR fallback" hint="Runs on pages with no text layer (scans)" />
           {ocr && <LangPicker langs={langs} onChange={setLangs} />}
-          <Button variant="primary" size="lg" icon={<ScanText className="size-4" />} disabled={!pdf} loading={!!progress} onClick={() => void run()}>
-            Extract {format === 'md' ? 'Markdown' : 'text'}
-          </Button>
+          <HeaderAction inline>
+            <Button variant="primary" icon={<ScanText className="size-4" />} disabled={!pdf} loading={!!progress} onClick={() => void run()}>
+              Extract {format === 'md' ? 'Markdown' : 'text'}
+            </Button>
+          </HeaderAction>
           <div className="grid grid-cols-2 gap-2">
             <CopyButton text={text} label="Copy" size="md" />
             <Button
@@ -813,9 +817,11 @@ function Metadata({ state }: { state: ReturnType<typeof usePdfFile> }) {
       }
       side={
         <>
-          <Button variant="primary" size="lg" icon={<Eraser className="size-4" />} disabled={!meta} loading={busy} onClick={() => void save(true)}>
-            Strip all metadata
-          </Button>
+          <HeaderAction inline>
+            <Button variant="primary" icon={<Eraser className="size-4" />} disabled={!meta} loading={busy} onClick={() => void save(true)}>
+              Strip all metadata
+            </Button>
+          </HeaderAction>
           <Button size="lg" disabled={!meta} loading={busy} onClick={() => void save(false)}>
             Save edited fields
           </Button>

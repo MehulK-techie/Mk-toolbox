@@ -97,14 +97,14 @@ function Formatter({ incoming }: { incoming: { seq: number; text: string } | nul
       {parsed.error && <div className="selectable rounded-lg border border-err/20 bg-err/[0.06] px-3 py-2 font-mono text-small text-err">{parsed.error}</div>}
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-4">
         <div className="flex min-h-0 flex-col gap-1.5">
-          <div className="flex items-center justify-between">
+          <div className="flex h-7 items-center justify-between">
             <span className="label">Input</span>
             <span className="font-mono text-caption text-subtle">{formatBytes(new Blob([input]).size)}</span>
           </div>
           <textarea className={cx('textarea flex-1', parsed.error && 'border-err/40')} value={input} onChange={(e) => setInput(e.target.value)} spellCheck={false} placeholder="Paste JSON…" />
         </div>
         <div className="flex min-h-0 flex-col gap-1.5">
-          <div className="flex items-center justify-between">
+          <div className="flex h-7 items-center justify-between">
             <span className="label">Output</span>
             <div className="flex items-center gap-2">
               <span className="font-mono text-caption text-subtle">{output && formatBytes(new Blob([output]).size)}</span>

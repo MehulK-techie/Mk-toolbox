@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, FileImage } from 'lucide-react';
-import { Button, Field, Segmented, Select, Slider, Switch, useToast } from '../../components/ui';
+import { HeaderAction, Button, Field, Segmented, Select, Slider, Switch, useToast } from '../../components/ui';
 import { highlight, HL_LANGUAGES } from '../../lib/highlight';
 import { revealPath, saveBytes } from '../../lib/tauri';
 import { errMsg } from '../../lib/format';
@@ -251,9 +251,11 @@ export default function CodeCardTool() {
           <Segmented full size="sm" value={scale} onChange={setScale} options={[{ value: '2', label: '2×' }, { value: '3', label: '3×' }, { value: '4', label: '4×' }]} />
         </Field>
         <div className="mt-auto flex flex-col gap-2">
-          <Button variant="primary" size="lg" icon={<FileImage className="size-4" />} onClick={() => void exportPng()}>
-            Save PNG
-          </Button>
+          <HeaderAction inline>
+            <Button variant="primary" icon={<FileImage className="size-4" />} onClick={() => void exportPng()}>
+              Save PNG
+            </Button>
+          </HeaderAction>
           <Button icon={<Copy className="size-3.5" />} onClick={() => void copyPng()}>
             Copy image
           </Button>

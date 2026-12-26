@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { degrees, PDFDict, PDFName, rgb, StandardFonts } from '@cantoo/pdf-lib';
 import { Eraser, Hash, ShieldCheck, Square, Trash2, X } from 'lucide-react';
-import { Badge, Button, cx, Field, Progress, Segmented, Slider, Spinner, Switch, useToast } from '../../components/ui';
+import { HeaderAction, Badge, Button, cx, Field, Progress, Segmented, Slider, Spinner, Switch, useToast } from '../../components/ui';
 import { isCancelled, runTask, saved } from '../../lib/activity';
 import { errMsg } from '../../lib/format';
 import { canvasToBytes, loadPdfLib, PDF_FILTER, renderPage, savePdf } from '../../lib/pdf';
@@ -198,9 +198,11 @@ export function PageNumbers({ state }: { state: PdfState }) {
           <Field label="Footer text" hint="Optional">
             <input className="input" placeholder="e.g. Department of CSE" value={o.footer} onChange={(e) => set('footer', e.target.value)} />
           </Field>
-          <Button variant="primary" size="lg" icon={<Hash className="size-4" />} disabled={!pdf} loading={busy} onClick={() => void apply()}>
-            Add page numbers
-          </Button>
+          <HeaderAction inline>
+            <Button variant="primary" icon={<Hash className="size-4" />} disabled={!pdf} loading={busy} onClick={() => void apply()}>
+              Add page numbers
+            </Button>
+          </HeaderAction>
         </>
       }
     />
@@ -415,9 +417,11 @@ export function Redact({ state }: { state: PdfState }) {
           </Field>
           <Switch checked={stripMeta} onChange={setStripMeta} label="Remove document metadata" hint="Title, author, software, XMP" />
           {progress != null && <Progress value={progress * 100} />}
-          <Button variant="primary" size="lg" icon={<ShieldCheck className="size-4" />} disabled={!pdf || !total} loading={progress != null} onClick={() => void apply()}>
-            Redact &amp; save
-          </Button>
+          <HeaderAction inline>
+            <Button variant="primary" icon={<ShieldCheck className="size-4" />} disabled={!pdf || !total} loading={progress != null} onClick={() => void apply()}>
+              Redact &amp; save
+            </Button>
+          </HeaderAction>
           <p className="text-small leading-relaxed text-subtle">
             Pages with boxes are flattened into images with the black areas burned in, so the hidden text cannot be copied, searched or recovered. Other pages are left untouched. Form fields are flattened first.
           </p>

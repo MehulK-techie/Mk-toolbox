@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ClipboardPaste, Copy, Download, Gauge, Loader2, Minimize2, Trash2 } from 'lucide-react';
-import { Badge, Button, cx, Dropzone, Field, Segmented, Slider, useToast } from '../../components/ui';
+import { HeaderAction, Badge, Button, cx, Dropzone, Field, Segmented, Slider, useToast } from '../../components/ui';
 import { useInbox } from '../../lib/inbox';
 import { useIntent, useNav } from '../../lib/nav';
 import { readClipboardImage } from '../../lib/clipboardImage';
@@ -138,7 +138,7 @@ export default function CompressToSize() {
     }
   };
 
-  const saved = src && result ? Math.max(0, Math.round((1 - result.bytes.length / src.file.size) * 100)) : 0;
+  const saved = src && result ? Math.round((1 - result.bytes.length / src.file.size) * 100) : 0;
   const fits = !!result && result.bytes.length <= kb * 1024;
 
   return (
@@ -167,8 +167,8 @@ export default function CompressToSize() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="min-w-0 flex-1 truncate text-body text-muted">{src.file.name}</span>
               {result && (
-                <span data-testid="saved-pill" className={cx('rounded-full px-2.5 py-1 font-mono text-small font-semibold', fits ? 'bg-ok/15 text-ok' : 'bg-err/15 text-err')}>
-                  −{saved}% saved
+                <span data-testid="saved-pill" className={cx('rounded-md px-2 py-1 text-small font-medium tabular-nums', fits && saved < 0 ? 'bg-warn/15 text-warn' : fits ? 'bg-ok/15 text-ok' : 'bg-err/15 text-err')}>
+                  {saved > 0 ? `${saved}% smaller` : saved < 0 ? 'Larger than the original' : 'Same size'}
                 </span>
               )}
               <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} onClick={() => setSrc(null)}>
@@ -236,11 +236,13 @@ export default function CompressToSize() {
             <Segmented full size="sm" value={maxDim} onChange={setMaxDim} options={DIMS} />
           </Field>
           <div className="flex flex-col gap-2">
-            <Button variant="primary" size="lg" icon={<Download className="size-4" />} disabled={!result || !!busy} onClick={() => void save()}>
-              Save {result ? formatBytes(result.bytes.length) : ''}
-            </Button>
+            <HeaderAction inline>
+              <Button variant="primary" icon={<Download className="size-4" />} disabled={!result || !!busy} onClick={() => void save()}>
+                Save {result ? formatBytes(result.bytes.length) : ''}
+              </Button>
+            </HeaderAction>
             <Button size="lg" icon={copied ? <Check className="size-4" /> : <Copy className="size-4" />} disabled={!result || !!busy} onClick={() => void copy()}>
-              {copied ? 'Copied ✓' : 'Copy to Clipboard'}
+              {copied ? 'Copied' : 'Copy to Clipboard'}
             </Button>
             <ShareButton size="lg" disabled={!result || !!busy} file={async () => (result ? { name: outName, data: result.bytes, type: result.mime } : null)} />
           </div>

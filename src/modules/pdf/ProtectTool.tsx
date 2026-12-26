@@ -194,7 +194,7 @@ export default function ProtectTool() {
               <Switch checked={perm.modifying} onChange={(v) => setPerm((p) => ({ ...p, modifying: v }))} label="Allow editing" />
               <Switch checked={perm.annotating} onChange={(v) => setPerm((p) => ({ ...p, annotating: v }))} label="Allow comments & forms" />
             </div>
-            {file?.encrypted && <div className="text-small text-warn">This file is already encrypted — unlock it first.</div>}
+            {file?.encrypted && <div className="text-small text-warn">This file is already encrypted. Unlock it first.</div>}
             <Button variant="primary" size="lg" icon={<ShieldCheck className="size-4" />} disabled={!file || file.encrypted} loading={busy} onClick={() => void protect()}>
               Encrypt &amp; save
             </Button>
@@ -203,7 +203,7 @@ export default function ProtectTool() {
         ) : (
           <div className="flex flex-col gap-4 rounded-xl border border-line bg-card p-5">
             {file && !file.encrypted ? (
-              <div className="text-body text-muted">This PDF isn’t password-protected — nothing to unlock.</div>
+              <div className="text-body text-muted">This PDF isn’t password-protected, so there is nothing to unlock.</div>
             ) : (
               <>
                 <Field label="Password" hint={file?.ownerOnly ? 'Not needed: only owner restrictions are set' : undefined}>
@@ -219,7 +219,7 @@ export default function ProtectTool() {
                 <Button variant="primary" size="lg" icon={<Unlock className="size-4" />} disabled={!file || (!file.ownerOnly && !unlockPw)} loading={busy} onClick={() => void unlock()}>
                   Unlock &amp; save
                 </Button>
-                <p className="text-small text-subtle">You need the password: this removes protection from files you can already open — it doesn’t crack them.</p>
+                <p className="text-small text-subtle">You need the password: this removes protection from files you can already open. It does not crack them.</p>
               </>
             )}
           </div>

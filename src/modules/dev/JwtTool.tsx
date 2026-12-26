@@ -72,7 +72,7 @@ export default function JwtTool() {
     <div className="flex-1 overflow-y-auto p-6">
       <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
         <div className="flex flex-col gap-4">
-          <Field label="JWT" hint="Decoded locally — never sent anywhere">
+          <Field label="JWT" hint="Decoded locally, never sent anywhere">
             <textarea
               className="textarea h-28 break-all"
               value={token}

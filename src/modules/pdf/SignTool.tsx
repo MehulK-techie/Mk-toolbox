@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { degrees, rgb, StandardFonts } from '@cantoo/pdf-lib';
 import { Eraser, Hash, ImageUp, PenLine, Square, Stamp } from 'lucide-react';
-import { Button, cx, Field, Segmented, Slider, Spinner, Switch, useToast } from '../../components/ui';
+import { HeaderAction, Button, cx, Field, Segmented, Slider, Spinner, Switch, useToast } from '../../components/ui';
 import { isCancelled, runTask, saved } from '../../lib/activity';
 import { useIntent } from '../../lib/nav';
 import { errMsg, formatBytes } from '../../lib/format';
@@ -323,9 +323,11 @@ function Watermark({ state }: { state: ReturnType<typeof usePdfFile> }) {
             />
             {pages === 'range' && <input className="input font-mono" value={range} onChange={(e) => setRange(e.target.value)} placeholder="1-3, 5" />}
           </Field>
-          <Button variant="primary" size="lg" icon={<Stamp className="size-4" />} disabled={!pdf || !text.trim()} loading={busy} onClick={() => void apply()}>
-            Apply &amp; save
-          </Button>
+          <HeaderAction inline>
+            <Button variant="primary" icon={<Stamp className="size-4" />} disabled={!pdf || !text.trim()} loading={busy} onClick={() => void apply()}>
+              Apply &amp; save
+            </Button>
+          </HeaderAction>
         </>
       }
     />
@@ -639,9 +641,11 @@ function Sign({ state }: { state: ReturnType<typeof usePdfFile> }) {
           )}
           <Switch checked={allPages} onChange={setAllPages} label="Place on every page" hint="Same position on each page" />
           <p className="text-small text-subtle">Drag the signature on the page to position it; drag the corner to resize.</p>
-          <Button variant="primary" size="lg" icon={<PenLine className="size-4" />} disabled={!pdf || !sig} loading={busy} onClick={() => void apply()}>
-            Sign &amp; save
-          </Button>
+          <HeaderAction inline>
+            <Button variant="primary" icon={<PenLine className="size-4" />} disabled={!pdf || !sig} loading={busy} onClick={() => void apply()}>
+              Sign &amp; save
+            </Button>
+          </HeaderAction>
         </>
       }
     />

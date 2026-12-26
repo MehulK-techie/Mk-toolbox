@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { AlertTriangle, Check, Cpu, Download, FolderOpen, HardDrive, Settings2, Trash2, Wand2, X, Zap } from 'lucide-react';
 import { Badge, Button, CopyButton, IconButton, Progress, Segmented, Switch, useToast } from './ui';
 import { useCapabilities } from '../lib/capabilities';
@@ -172,7 +172,6 @@ export function TranscriptionSettings() {
 }
 
 function ModelRow({ m, inUse, dl, onDownload, onCancel, onDelete }: { m: ModelInfo; inUse: boolean; dl?: { downloaded: number; total: number | null; percent: number | null }; onDownload: () => void; onCancel: () => void; onDelete: () => void }) {
-  const [confirm, setConfirm] = useState(false);
   return (
     <div data-testid={`model-${m.id}`} className="flex flex-col gap-2 rounded-lg border border-line p-2.5">
       <div className="flex items-center gap-2.5">
@@ -191,20 +190,9 @@ function ModelRow({ m, inUse, dl, onDownload, onCancel, onDelete }: { m: ModelIn
             <X className="size-3.5" />
           </IconButton>
         ) : m.installed ? (
-          confirm ? (
-            <>
-              <Button size="sm" variant="danger" onClick={onDelete}>
-                Delete
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>
-                Keep
-              </Button>
-            </>
-          ) : (
-            <IconButton label="Delete model" onClick={() => setConfirm(true)}>
-              <Trash2 className="size-3.5" />
-            </IconButton>
-          )
+          <IconButton label="Delete model" onClick={onDelete}>
+            <Trash2 className="size-3.5" />
+          </IconButton>
         ) : (
           <Button size="sm" icon={<Download className="size-3.5" />} onClick={onDownload}>
             Download

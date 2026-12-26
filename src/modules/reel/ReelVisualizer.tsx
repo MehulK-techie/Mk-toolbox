@@ -334,7 +334,7 @@ export default function ReelVisualizer() {
             ) : (
               <div className="flex h-full min-h-[320px] items-center justify-center p-6">
                 <Empty icon={<Clapperboard className="size-6" />} title="No video yet">
-                  {canFetch ? 'Paste Reel or video links on the left (one per line), or pick video files.' : 'Pick a video from your gallery or files. Link fetching runs in the desktop app.'}
+                  {canFetch ? 'Paste Reel or video links (one per line), or pick video files.' : 'Pick a video from your gallery or files. Link fetching runs in the desktop app.'}
                 </Empty>
               </div>
             )}

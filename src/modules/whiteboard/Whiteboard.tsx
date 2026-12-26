@@ -11,10 +11,6 @@ import { errMsg } from '../../lib/format';
 import { loadText } from '../../lib/store';
 import { z } from '../../lib/schema';
 
-// Hand-drawn fonts are copied into public/excalidraw by scripts/copy-assets.mjs
-// so the board renders identically offline (the default is a CDN).
-(window as unknown as { EXCALIDRAW_ASSET_PATH: string }).EXCALIDRAW_ASSET_PATH = `${window.location.origin}/excalidraw/`;
-
 // Excalidraw listens for `unload`, which Chromium now blocks by permissions
 // policy (logging a console error each time). `pagehide` fires in the same
 // situations, so route those listeners there instead.
@@ -186,7 +182,7 @@ export default function Whiteboard() {
           </>
         }
       />
-      <div ref={box} className="relative min-h-0 flex-1 [&_.excalidraw]:[--color-primary:var(--color-accent)] [&_.excalidraw.theme--dark]:[--color-primary:var(--color-accent)]">
+      <div ref={box} className="relative min-h-0 flex-1 [&_.excalidraw]:[--color-surface-primary-container:var(--color-control)] [&_.excalidraw]:[--color-on-primary-container:var(--color-fg)] [&_.excalidraw.theme--dark]:[--color-surface-primary-container:var(--color-control)] [&_.excalidraw.theme--dark]:[--color-on-primary-container:var(--color-fg)] [&_.excalidraw]:[--color-primary:var(--color-accent)] [&_.excalidraw.theme--dark]:[--color-primary:var(--color-accent)]">
         {loadError && (
           <div className="p-6">
             <Notice

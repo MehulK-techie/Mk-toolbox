@@ -666,9 +666,10 @@ const slotListeners = new Set<() => void>();
 
 /**
  * Puts a tool's primary action into the header, where every tool has it. On
- * phones it renders nothing: there the action sits in the bottom bar.
+ * phones it renders nothing (the action sits in the bottom bar), or stays where
+ * it is with `inline`.
  */
-export function HeaderAction({ children }: { children: ReactNode }) {
+export function HeaderAction({ children, inline }: { children: ReactNode; inline?: boolean }) {
   const view = useContext(ViewCtx);
   const shown = useContext(PaneCtx);
   const mobile = useIsMobile();
@@ -679,7 +680,8 @@ export function HeaderAction({ children }: { children: ReactNode }) {
     slotListeners.add(read);
     return () => void slotListeners.delete(read);
   }, [view]);
-  return slot && shown && !mobile ? createPortal(children, slot) : null;
+  if (mobile || !view) return inline ? children : null;
+  return slot && shown ? createPortal(children, slot) : null;
 }
 
 /** Title, one-line description, pin, and the tool's main action on the right. */

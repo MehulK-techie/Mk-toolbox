@@ -53,7 +53,7 @@ export default function MergeTool() {
         newDocs.push({ id, name: f.name, bytes, doc, color: COLORS[(docs.length + newDocs.length) % COLORS.length] });
         for (let i = 0; i < doc.numPages; i++) newPages.push({ key: uid('pg'), docId: id, index: i, rotation: 0 });
       } catch (e) {
-        toast.error(isPasswordError(e) ? `${f.name} is password-protected — unlock it first (Protect tab).` : `${f.name}: ${errMsg(e)}`);
+        toast.error(isPasswordError(e) ? `${f.name} is password-protected. Unlock it first in Protect & unlock.` : `${f.name}: ${errMsg(e)}`);
       }
     }
     if (!docs.length && newDocs.length === 1) setOutName(newDocs[0].name.replace(/\.pdf$/i, '') + '-edited.pdf');
@@ -188,7 +188,7 @@ export default function MergeTool() {
       ready={docs.length > 0}
       main={
         docs.length === 0 ? (
-          <Dropzone accept=".pdf,application/pdf" onFiles={(f) => void addFiles(f)} title="Drop PDFs to merge" subtitle="Add as many as you like — pages can be reordered afterwards" />
+          <Dropzone accept=".pdf,application/pdf" onFiles={(f) => void addFiles(f)} title="Drop PDFs to merge" subtitle="Add as many as you like. Pages can be reordered afterwards" />
         ) : (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -206,7 +206,7 @@ export default function MergeTool() {
             </div>
 
             {pages.length > 0 && (
-              <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-raised/95 px-2 py-1.5 backdrop-blur">
+              <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-1.5 rounded-lg border border-line bg-raised px-2 py-1.5 backdrop-blur">
                 <Button
                   size="sm"
                   variant="ghost"
@@ -274,11 +274,11 @@ export default function MergeTool() {
               />
             )}
 
-            {pages.length > 0 && !mobile && (
+            {sel.length > 0 && !mobile && (
               <div className="pointer-events-none sticky bottom-3 z-20 mt-2 flex justify-center">
                 <div
                   data-testid="pdf-actionbar"
-                  className="pointer-events-auto flex max-w-full animate-spring-in items-center gap-2 rounded-xl border border-line bg-raised/95 py-1.5 pr-1.5 pl-3.5 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.6)] backdrop-blur"
+                  className="pointer-events-auto flex max-w-full items-center gap-2 rounded-lg border border-line bg-raised py-1.5 pr-1.5 pl-3.5 shadow-pop"
                 >
                   <span className="truncate text-small text-muted">
                     <span className="font-mono text-fg">{pages.length}</span> pages
@@ -295,9 +295,6 @@ export default function MergeTool() {
                       <span className="sm:hidden">Extract</span>
                     </Button>
                   )}
-                  <Button size="sm" variant="primary" icon={<Combine className="size-3.5" />} loading={busy} onClick={() => void exportPdf()} data-testid="pdf-export">
-                    Export
-                  </Button>
                 </div>
               </div>
             )}

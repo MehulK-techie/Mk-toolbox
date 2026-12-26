@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { ClipboardPaste, Crop, Download, Minimize2, RotateCw, Trash2 } from 'lucide-react';
-import { Button, cx, Dropzone, Field, Segmented, useToast } from '../../components/ui';
+import { HeaderAction, Button, cx, Dropzone, Field, Segmented, useToast } from '../../components/ui';
 import { isCancelled, runTask, saved } from '../../lib/activity';
 import { useInbox, sendFiles } from '../../lib/inbox';
 import { useIntent, useNav } from '../../lib/nav';
@@ -299,9 +299,11 @@ export default function CropTool() {
               Output {aspect.out ? `${aspect.out[0]}×${aspect.out[1]}` : `${Math.round(box.w)}×${Math.round(box.h)}`} px
             </div>
           )}
-          <Button variant="primary" size="lg" icon={<Download className="size-4" />} disabled={!img} loading={busy} onClick={() => void save()}>
-            Save crop
-          </Button>
+          <HeaderAction inline>
+            <Button variant="primary" icon={<Download className="size-4" />} disabled={!img} loading={busy} onClick={() => void save()}>
+              Save crop
+            </Button>
+          </HeaderAction>
           <Button size="lg" icon={<Minimize2 className="size-4" />} disabled={!img} onClick={() => void toCompress()}>
             Crop → compress to KB
           </Button>

@@ -92,12 +92,12 @@ function RegexTester() {
         </div>
         {result.error && <div className="font-mono text-small text-err">{result.error}</div>}
         <div className="relative">
-          <div className="selectable pointer-events-none absolute inset-0 overflow-hidden rounded-lg border border-transparent p-3 font-mono text-body leading-relaxed break-words whitespace-pre-wrap text-transparent" aria-hidden>
+          <div className="selectable pointer-events-none absolute inset-0 overflow-hidden rounded-md border border-transparent p-3 font-mono text-small leading-relaxed break-words whitespace-pre-wrap text-transparent" aria-hidden>
             {highlighted}
           </div>
           <textarea className="textarea relative h-40 bg-transparent" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
         </div>
-        <input className="input font-mono" value={replace} onChange={(e) => setReplace(e.target.value)} placeholder="Replacement (optional) — $1, $<name>" />
+        <input className="input font-mono" value={replace} onChange={(e) => setReplace(e.target.value)} placeholder="Replacement (optional): $1, $<name>" />
         {result.replaced != null && (
           <div className="flex items-start gap-2">
             <pre className="selectable max-h-32 flex-1 overflow-auto rounded-lg border border-line bg-canvas p-3 font-mono text-small whitespace-pre-wrap">{result.replaced}</pre>
