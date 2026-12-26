@@ -1,228 +1,160 @@
-import { useEffect, type ReactNode } from 'react';
-import { AlertTriangle, ArrowUpCircle, CheckCircle2, ChevronsLeft, ChevronsRight, ClipboardList, ClipboardPaste, LayoutGrid, Moon, Search, Sun, X } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Activity, ArrowUpCircle, ChevronRight, ClipboardList, Copy, House, LayoutGrid, Moon, PanelLeft, Search, Settings, Star, Sun, type LucideIcon } from 'lucide-react';
 import { setThemePref, useResolvedTheme } from '../lib/theme';
-import { MODULES, moduleById, SECTIONS, sectionOf, useNav, type ModuleId, type Section } from '../lib/nav';
+import { CATEGORIES, MODULES, moduleById, sectionOf, TOOLS, useNav, type Category, type ModuleId, type ToolEntry } from '../lib/nav';
 import { useDevTools } from '../lib/devmode';
 import { useClipboardState } from '../lib/clipboard';
+import { useActivity } from '../lib/activity';
+import { usePins } from '../lib/pins';
 import { useUpdates } from '../lib/updates';
 import { kbdLabel, shortcut } from '../lib/platform';
-import { cx, Spinner, useSlidingIndicator } from './ui';
+import { readLocal, z } from '../lib/schema';
+import { BottomSheet, cx, IconButton, Tooltip } from './ui';
 
-export const SIDEBAR_EXPANDED = 224;
-export const SIDEBAR_COLLAPSED = 64;
+const OPEN_KEY = 'mk.sidebar.closed';
 
-/** Remember which module of a section was used last, so the section opens there. */
-const lastInSection = new Map<string, ModuleId>();
-export function openSection(go: (m: ModuleId) => void, s: Section) {
-  go(lastInSection.get(s.id) ?? s.modules[0]);
-}
-export function rememberModule(m: ModuleId) {
-  const s = sectionOf(m);
-  if (s) lastInSection.set(s.id, m);
-}
-
-/**
- * Desktop sidebar. One property (width) animates with a 200ms expo-out curve;
- * every row has a fixed icon column and a no-wrap label that fades, so text
- * never reflows mid-transition and icons never move.
- */
-export function Sidebar({
-  collapsed,
-  onToggle,
-  onOpenPalette,
-  onOpenClipboard,
-}: {
-  collapsed: boolean;
-  onToggle: () => void;
-  onOpenPalette: () => void;
-  onOpenClipboard: () => void;
-}) {
+/** Slim sidebar: search, pinned tools, every tool by category, then the app pages. */
+export function Sidebar({ collapsed, onToggle, onOpenPalette, onOpenClipboard }: { collapsed: boolean; onToggle: () => void; onOpenPalette: () => void; onOpenClipboard: () => void }) {
   const nav = useNav();
+  const dev = useDevTools();
+  const pins = usePins();
   const { items } = useClipboardState();
+  const { running } = useActivity();
   const theme = useResolvedTheme();
-  const label = cx('min-w-0 flex-1 truncate text-left whitespace-nowrap transition-opacity duration-150', collapsed ? 'opacity-0' : 'opacity-100 delay-75');
-  return (
-    <aside
-      data-testid="sidebar"
-      data-collapsed={collapsed}
-      style={{ width: collapsed ? SIDEBAR_COLLAPSED : SIDEBAR_EXPANDED, transition: 'width 200ms cubic-bezier(0.22, 1, 0.36, 1)', contain: 'layout paint' }}
-      className="relative flex h-full shrink-0 flex-col overflow-clip border-r border-line bg-sunken"
-    >
-      {/* Brand */}
-      <button type="button" onClick={() => nav.go('home')} title={`Home (${shortcut('0')})`} className="group flex h-14 shrink-0 items-center gap-3 px-[18px] text-left">
-        <img src="/logo.svg" alt="" className="size-7 shrink-0 transition-transform duration-500 ease-[var(--ease-spring)] group-hover:-rotate-6" draggable={false} />
-        <span className={cx(label, 'flex items-baseline gap-1.5')}>
-          <span className="text-[13.5px] font-semibold tracking-tight">MK Toolbox</span>
-          <span className="font-mono text-[10px] text-subtle">v{__APP_VERSION__}</span>
-        </span>
-      </button>
+  const [closed, setClosed] = useState<string[]>(() => readLocal(OPEN_KEY, z.array(z.string()), []));
+  const toggle = (id: Category) => {
+    const next = closed.includes(id) ? closed.filter((c) => c !== id) : [...closed, id];
+    setClosed(next);
+    localStorage.setItem(OPEN_KEY, JSON.stringify(next));
+  };
+  const isActive = (t: ToolEntry) => nav.module === t.module && nav.tools[t.module] === t.id;
+  const pinned = pins.map((k) => TOOLS.find((t) => t.key === k)).filter((t): t is ToolEntry => !!t && (dev || t.cat !== 'dev'));
+  const tool = (t: ToolEntry, where: string) => <Row key={`${where}${t.key}`} testId={where ? undefined : `nav-${t.key.replace('/', '-')}`} icon={t.icon} label={t.label} active={isActive(t)} collapsed={collapsed} onClick={() => nav.go(t.module, t.id)} />;
 
-      {/* Search */}
-      <div className="shrink-0 px-3 pb-2">
-        <button
-          type="button"
-          onClick={onOpenPalette}
-          title={`Command palette (${shortcut('K')})`}
-          className="flex h-9 w-full items-center rounded-lg border border-line bg-panel text-muted transition-colors hover:border-line-strong hover:text-fg"
-        >
-          <span className="flex w-10 shrink-0 justify-center">
-            <Search className="size-3.5" />
-          </span>
-          <span className={cx(label, 'text-[12.5px]')}>Search</span>
-          <span className={cx('mr-2.5 font-mono text-[10.5px] text-subtle/80 transition-opacity duration-150', collapsed ? 'opacity-0' : 'opacity-100')}>{kbdLabel('K')}</span>
-        </button>
+  return (
+    <aside data-testid="sidebar" data-collapsed={collapsed} className={cx('flex h-full shrink-0 flex-col border-r border-line bg-sidebar', collapsed ? 'w-13' : 'w-56')}>
+      <div className={cx('flex h-12 shrink-0 items-center', collapsed ? 'justify-center' : 'gap-2 pr-2 pl-3.5')}>
+        {!collapsed && (
+          <button type="button" onClick={() => nav.go('home')} className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left">
+            <img src="/logo.svg" alt="" className="size-5 shrink-0" draggable={false} />
+            <span className="truncate text-body font-semibold tracking-tight">MK Toolbox</span>
+          </button>
+        )}
+        <IconButton label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} keys={shortcut('B')} side="right" onClick={onToggle}>
+          <PanelLeft className="size-4" />
+        </IconButton>
       </div>
 
-      <ModuleNav collapsed={collapsed} labelClass={label} />
+      <div className="shrink-0 px-2 pb-2">
+        {collapsed ? (
+          <Row icon={Search} label={`Search (${shortcut('K')})`} collapsed onClick={onOpenPalette} />
+        ) : (
+          <button type="button" data-testid="open-palette" onClick={onOpenPalette} className="flex h-8 w-full items-center gap-2 rounded-md border border-line-strong bg-canvas px-2 text-body text-subtle transition-colors hover:text-fg">
+            <Search className="size-3.5" />
+            <span className="flex-1 text-left">Search</span>
+            <span className="kbd">{kbdLabel('K')}</span>
+          </button>
+        )}
+      </div>
 
-      {/* Footer */}
-      <div className="flex shrink-0 flex-col gap-0.5 border-t border-line px-3 py-2">
-        <UpdateStatus collapsed={collapsed} labelClass={label} />
-        <RailButton
-          icon={<ClipboardPaste className="size-4" />}
-          label="Quick paste"
-          hint={shortcut('V', 'shift')}
-          labelClass={label}
-          onClick={onOpenClipboard}
-          badge={items.length ? String(Math.min(items.length, 99)) : undefined}
-        />
-        <RailButton
-          icon={theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
-          label={theme === 'dark' ? 'Daylight theme' : 'Dark theme'}
-          labelClass={label}
-          onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}
-        />
-        <RailButton
-          icon={collapsed ? <ChevronsRight className="size-4" /> : <ChevronsLeft className="size-4" />}
-          label={collapsed ? 'Expand' : 'Collapse'}
-          hint={shortcut('B')}
-          labelClass={label}
-          onClick={onToggle}
-        />
+      <nav aria-label="Tools" className="flex min-h-0 flex-1 flex-col gap-px overflow-x-hidden overflow-y-auto px-2 pb-2">
+        <Row icon={House} label="Home" testId="nav-home" active={nav.module === 'home'} collapsed={collapsed} onClick={() => nav.go('home')} />
+        {pinned.length > 0 && (
+          <>
+            <Heading label="Pinned" collapsed={collapsed} />
+            {pinned.map((t) => tool(t, 'pin-'))}
+          </>
+        )}
+        {CATEGORIES.filter((c) => dev || c.id !== 'dev').map((c) => {
+          const list = TOOLS.filter((t) => t.cat === c.id);
+          const open = collapsed || !closed.includes(c.id);
+          if (!list.length) return null;
+          return (
+            <div key={c.id} className="flex flex-col gap-px">
+              <Heading label={c.label} collapsed={collapsed} open={open} onToggle={() => toggle(c.id)} />
+              {open && list.map((t) => tool(t, ''))}
+            </div>
+          );
+        })}
+      </nav>
+
+      <div className="flex shrink-0 flex-col gap-px border-t border-line p-2">
+        <UpdateRow collapsed={collapsed} />
+        <Row icon={Activity} label="Activity" testId="nav-activity" active={nav.module === 'activity'} collapsed={collapsed} count={running.length} onClick={() => nav.go('activity')} />
+        <Row icon={Settings} label="Settings & security" testId="nav-settings" active={nav.module === 'settings'} collapsed={collapsed} onClick={() => nav.go('settings')} />
+        <div className={cx('flex pt-1', collapsed ? 'flex-col items-center gap-1' : 'items-center gap-1 px-0.5')}>
+          <IconButton label={`Clipboard${items.length ? ` (${items.length})` : ''}`} keys={shortcut('V', 'shift')} side={collapsed ? 'right' : 'top'} onClick={onOpenClipboard}>
+            <Copy className="size-4" />
+          </IconButton>
+          <IconButton label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} side={collapsed ? 'right' : 'top'} onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>
+            {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          </IconButton>
+          {!collapsed && <span className="ml-auto pr-1.5 font-mono text-caption text-subtle tabular-nums">v{__APP_VERSION__}</span>}
+        </div>
       </div>
     </aside>
   );
 }
 
-function RailButton({ icon, label, hint, labelClass, onClick, badge, active }: { icon: ReactNode; label: string; hint?: string; labelClass: string; onClick: () => void; badge?: string; active?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={hint ? `${label} (${hint})` : label}
-      className={cx('group relative flex h-9 w-full shrink-0 items-center rounded-lg text-[13px] transition-colors', active ? 'bg-ink/[0.07] text-fg' : 'text-muted hover:bg-ink/[0.045] hover:text-fg')}
-    >
-      <span className="flex w-10 shrink-0 justify-center">{icon}</span>
-      <span className={labelClass}>{label}</span>
-      {badge && <span className="mr-2 rounded-full bg-ink/[0.07] px-1.5 font-mono text-[10px] text-subtle group-data-[c=true]:hidden">{badge}</span>}
-    </button>
-  );
-}
-
-function ModuleNav({ collapsed, labelClass }: { collapsed: boolean; labelClass: string }) {
-  const nav = useNav();
-  const dev = useDevTools();
-  const { ref, box } = useSlidingIndicator('[data-active="true"]', `${nav.module}|${dev}`);
-  const devModules = MODULES.filter((m) => m.group === 'dev');
-  const row = (key: string, label: string, Icon: Section['icon'], active: boolean, onClick: () => void, title: string) => (
-    <button
-      key={key}
-      type="button"
-      data-active={active}
-      data-testid={`nav-${key}`}
-      title={title}
-      onClick={onClick}
-      className={cx('group relative flex h-9 w-full shrink-0 items-center rounded-lg text-[13px] transition-colors', active ? 'font-medium text-fg' : 'text-muted hover:bg-ink/[0.035] hover:text-fg')}
-    >
-      <span className="flex w-10 shrink-0 justify-center">
-        <Icon className={cx('size-4 transition-colors', active ? 'text-fg' : 'text-subtle group-hover:text-muted')} strokeWidth={1.8} />
-      </span>
-      <span className={labelClass}>{label}</span>
-    </button>
-  );
-  const heading = (label: string) => (
-    <div className="relative h-7 shrink-0">
-      <span className={cx('absolute bottom-1.5 left-2.5 text-[11px] font-medium whitespace-nowrap text-subtle transition-opacity duration-150', collapsed ? 'opacity-0' : 'opacity-100')}>{label}</span>
-      <span className={cx('absolute right-2.5 bottom-3 left-2.5 h-px bg-line transition-opacity duration-150', collapsed ? 'opacity-100' : 'opacity-0')} />
-    </div>
-  );
-  return (
-    <nav ref={ref} className="no-scrollbar relative flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto px-3 py-1" aria-label="Tools">
-      {box && <span aria-hidden className="pointer-events-none absolute top-0 left-0 rounded-lg bg-ink/[0.07] transition-[transform,height,width] duration-300 ease-[var(--ease-out-expo)]" style={box} />}
-      {SECTIONS.map((s) => {
-        const first = moduleById(s.modules[0]);
-        return row(s.id, s.label, s.icon, s.modules.includes(nav.module), () => openSection(nav.go, s), first.key ? `${s.label} (${shortcut(first.key)})` : s.label);
-      })}
-      {dev && devModules.length > 0 && (
-        <div className="flex flex-col gap-0.5 pt-2">
-          {heading('Developer Tools')}
-          {devModules.map((m) => row(m.id, m.label, m.icon, nav.module === m.id, () => nav.go(m.id), m.key ? `${m.label} (${shortcut(m.key)})` : m.label))}
-        </div>
-      )}
-      <div className="mt-auto flex flex-col gap-0.5 pt-2">
-        {row('settings', 'Settings', moduleById('settings').icon, nav.module === 'settings', () => nav.go('settings'), `Settings (${shortcut(',')})`)}
+function Heading({ label, collapsed, open, onToggle }: { label: string; collapsed: boolean; open?: boolean; onToggle?: () => void }) {
+  if (collapsed) return <span aria-hidden className="mx-2 my-1.5 h-px shrink-0 bg-line" />;
+  const cls = 'mt-2 flex h-6 shrink-0 items-center gap-1 rounded px-2 text-caption font-medium text-subtle';
+  if (!onToggle)
+    return (
+      <div className={cls}>
+        <Star className="size-3" aria-hidden /> {label}
       </div>
-    </nav>
-  );
-}
-
-/**
- * Sidebar update row: the update pill when a newer release exists, otherwise
- * a "Check for updates" row whose icon and label always reflect the result.
- */
-function UpdateStatus({ collapsed, labelClass }: { collapsed: boolean; labelClass: string }) {
-  const { state, check } = useUpdates();
-  if (state.kind === 'available' || state.kind === 'installing') return <UpdatePill collapsed={collapsed} labelClass={labelClass} />;
-  const [icon, text] =
-    state.kind === 'checking'
-      ? [<Spinner key="s" className="size-4" />, 'Checking for updates...']
-      : state.kind === 'latest'
-        ? [<CheckCircle2 key="c" className="size-4 text-ok" />, `Up to date · v${__APP_VERSION__}`]
-        : state.kind === 'error'
-          ? [<AlertTriangle key="e" className="size-4 text-warn" />, 'Update check failed · retry']
-          : [<ArrowUpCircle key="u" className="size-4" />, 'Check for updates'];
+    );
   return (
-    <button
-      type="button"
-      data-testid="sidebar-check-updates"
-      onClick={() => void check(true)}
-      disabled={state.kind === 'checking'}
-      title={state.kind === 'error' ? `Update check failed: ${state.message}` : text}
-      aria-live="polite"
-      className="group relative flex h-9 w-full shrink-0 items-center rounded-lg text-[13px] text-muted transition-colors hover:bg-ink/[0.045] hover:text-fg disabled:cursor-progress"
-    >
-      <span className="flex w-10 shrink-0 justify-center">{icon}</span>
-      <span className={labelClass}>{text}</span>
+    <button type="button" aria-expanded={open} onClick={onToggle} className={cx(cls, 'hover:text-fg')}>
+      <ChevronRight className={cx('size-3 transition-transform duration-100', open && 'rotate-90')} /> {label}
     </button>
   );
 }
 
-/** Appears only when a newer release exists; opens Settings → Updates. */
-export function UpdatePill({ collapsed, labelClass, compact }: { collapsed?: boolean; labelClass?: string; compact?: boolean }) {
+function Row({ icon: Icon, label, active, collapsed, onClick, testId, count, accent }: { icon: LucideIcon; label: string; active?: boolean; collapsed: boolean; onClick: () => void; testId?: string; count?: number; accent?: boolean }) {
+  const btn: ReactNode = (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-current={active ? 'page' : undefined}
+      aria-label={collapsed ? label : undefined}
+      onClick={onClick}
+      className={cx(
+        'relative flex h-7.5 w-full shrink-0 items-center rounded-md text-body transition-colors duration-100',
+        collapsed ? 'justify-center' : 'gap-2.5 px-2',
+        active ? 'bg-ink/[0.08] font-medium text-fg' : accent ? 'text-accent hover:bg-accent/10' : 'text-muted hover:bg-ink/[0.04] hover:text-fg',
+      )}
+    >
+      <Icon className={cx('size-4 shrink-0', active && 'text-accent')} strokeWidth={1.75} aria-hidden />
+      {!collapsed && <span className="min-w-0 flex-1 truncate text-left">{label}</span>}
+      {!!count && <span className={cx('rounded bg-accent/15 px-1 font-mono text-caption text-accent tabular-nums', collapsed && 'absolute top-0 right-0')}>{count}</span>}
+    </button>
+  );
+  return collapsed ? (
+    <Tooltip label={label} side="right">
+      {btn}
+    </Tooltip>
+  ) : (
+    btn
+  );
+}
+
+/** Appears only when a newer release exists; opens Settings, Updates. */
+function UpdateRow({ collapsed }: { collapsed: boolean }) {
   const { state } = useUpdates();
   const nav = useNav();
   if (state.kind !== 'available' && state.kind !== 'installing') return null;
-  const v = state.update.version;
-  const open = () => nav.go('settings', 'general', { section: 'updates' });
-  if (compact)
-    return (
-      <button type="button" onClick={open} className="flex h-8 items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2.5 text-[11.5px] font-medium text-accent" title={`Update to v${v}`}>
-        <span className="size-1.5 animate-pulse rounded-full bg-accent" />v{v}
-      </button>
-    );
+  return <Row icon={ArrowUpCircle} testId="update-pill" accent label={state.kind === 'installing' ? 'Installing update' : `Update to v${state.update.version}`} collapsed={collapsed} onClick={() => nav.go('settings', 'general', { section: 'updates' })} />;
+}
+
+function UpdateChip() {
+  const { state } = useUpdates();
+  const nav = useNav();
+  if (state.kind !== 'available' && state.kind !== 'installing') return null;
   return (
-    <button
-      type="button"
-      data-testid="update-pill"
-      onClick={open}
-      title={`Update available: v${v}`}
-      className="relative mb-1 flex h-9 w-full shrink-0 items-center rounded-lg border border-accent/25 bg-accent/[0.08] text-[12.5px] text-fg transition-colors hover:border-accent/45"
-    >
-      <span className="flex w-[38px] shrink-0 justify-center">
-        <ArrowUpCircle className="size-4 text-accent" />
-      </span>
-      <span className={labelClass}>{state.kind === 'installing' ? 'Installing update…' : `Update to v${v}`}</span>
-      {collapsed && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent" />}
+    <button type="button" onClick={() => nav.go('settings', 'general', { section: 'updates' })} className="touch-exempt flex h-8 items-center rounded-md bg-accent/10 px-2.5 text-small font-medium text-accent">
+      Update
     </button>
   );
 }
@@ -236,17 +168,17 @@ export function TopBar({ onOpenPalette, onOpenClipboard }: { onOpenPalette: () =
   const m = moduleById(nav.module);
   const title = sectionOf(nav.module)?.label ?? m.label;
   return (
-    <header data-testid="topbar" className="pt-safe shrink-0 border-b border-line bg-bg">
+    <header data-testid="topbar" className="pt-safe shrink-0 border-b border-line bg-canvas">
       <div className="pl-safe pr-safe flex h-14 items-center gap-1 px-2">
-        <button type="button" onClick={() => nav.go('home')} className="flex size-11 shrink-0 items-center justify-center rounded-xl" aria-label="Home">
+        <button type="button" onClick={() => nav.go('home')} className="flex size-11 shrink-0 items-center justify-center rounded-lg" aria-label="Home">
           <img src="/logo.svg" alt="" className="size-7" draggable={false} />
         </button>
-        <h1 className="min-w-0 flex-1 truncate pl-1 text-[17px] font-semibold tracking-tight">{nav.module === 'home' ? 'MK Toolbox' : title}</h1>
-        <UpdatePill compact />
-        <button type="button" onClick={onOpenPalette} aria-label="Search tools" className="flex size-11 items-center justify-center rounded-xl text-muted active:bg-ink/[0.08]">
+        <h1 className="min-w-0 flex-1 truncate pl-1 text-title font-semibold tracking-tight">{nav.module === 'home' ? 'MK Toolbox' : title}</h1>
+        <UpdateChip />
+        <button type="button" onClick={onOpenPalette} aria-label="Search tools" className="flex size-11 items-center justify-center rounded-lg text-muted active:bg-ink/[0.08]">
           <Search className="size-5" />
         </button>
-        <button type="button" onClick={onOpenClipboard} aria-label="Quick paste" className="flex size-11 items-center justify-center rounded-xl text-muted active:bg-ink/[0.08]">
+        <button type="button" onClick={onOpenClipboard} aria-label="Quick paste" className="flex size-11 items-center justify-center rounded-lg text-muted active:bg-ink/[0.08]">
           <ClipboardList className="size-5" />
         </button>
       </div>
@@ -258,21 +190,15 @@ export function TopBar({ onOpenPalette, onOpenClipboard }: { onOpenPalette: () =
 export function BottomNav({ moreOpen, onMore }: { moreOpen: boolean; onMore: () => void }) {
   const nav = useNav();
   const inMore = !BOTTOM.includes(nav.module);
-  const { ref, box } = useSlidingIndicator('[data-active="true"]', `${nav.module}|${moreOpen}`);
-  const tab = (key: string, label: string, Icon: Section['icon'], active: boolean, onClick: () => void) => (
-    <button key={key} type="button" data-active={active} data-testid={`tab-${key}`} onClick={onClick} className="flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl active:bg-ink/[0.06]">
+  const tab = (key: string, label: string, Icon: LucideIcon, active: boolean, onClick: () => void) => (
+    <button key={key} type="button" data-active={active} data-testid={`tab-${key}`} onClick={onClick} className="flex min-h-12 flex-col items-center justify-center gap-1 rounded-lg active:bg-ink/[0.06]">
       <Icon className={cx('size-[22px] transition-colors', active ? 'text-fg' : 'text-subtle')} strokeWidth={active ? 2.1 : 1.8} />
-      <span className={cx('text-[11px] font-medium', active ? 'text-fg' : 'text-subtle')}>{label}</span>
+      <span className={cx('text-caption font-medium', active ? 'text-fg' : 'text-subtle')}>{label}</span>
     </button>
   );
   return (
-    <nav data-testid="bottomnav" className="pb-safe shrink-0 border-t border-line bg-bg" aria-label="Main">
-      <div ref={ref} className="pl-safe pr-safe relative grid h-16 grid-cols-4 px-1">
-        {box && (
-          <span aria-hidden className="pointer-events-none absolute top-0 left-0 flex justify-center transition-transform duration-300 ease-[var(--ease-shell)]" style={{ ...box, height: 2 }}>
-            <span className="h-[2px] w-8 rounded-b-full bg-fg" />
-          </span>
-        )}
+    <nav data-testid="bottomnav" className="pb-safe shrink-0 border-t border-line bg-canvas" aria-label="Main">
+      <div className="pl-safe pr-safe relative grid h-16 grid-cols-4 px-1">
         {BOTTOM.filter((id) => MODULES.some((m) => m.id === id)).map((id) => {
           const m = moduleById(id);
           return tab(id, m.short, m.icon, nav.module === id && !moreOpen, () => nav.go(id));
@@ -286,13 +212,6 @@ export function BottomNav({ moreOpen, onMore }: { moreOpen: boolean; onMore: () 
 export function MoreSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const nav = useNav();
   const dev = useDevTools();
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-  if (!open) return null;
   const everyday = (['image', 'qr', 'ocr', 'clipboard', 'reel', 'transcript'] as ModuleId[]).filter((id) => MODULES.some((m) => m.id === id)).map(moduleById);
   const devItems = dev ? MODULES.filter((m) => m.group === 'dev') : [];
   const item = (m: (typeof MODULES)[number]) => {
@@ -306,43 +225,31 @@ export function MoreSheet({ open, onClose }: { open: boolean; onClose: () => voi
           nav.go(m.id);
           onClose();
         }}
-        className={cx('flex min-h-[64px] items-center gap-3 rounded-xl border p-3 text-left active:scale-[0.98]', nav.module === m.id ? 'border-line-strong bg-panel-3' : 'border-line bg-panel-2')}
+        className={cx('flex min-h-[64px] items-center gap-3 rounded-lg border p-3 text-left active:scale-[0.98]', nav.module === m.id ? 'border-line-strong bg-control' : 'border-line bg-canvas')}
       >
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-ink/[0.06]">
           <Icon className="size-[18px] text-fg" strokeWidth={1.8} />
         </span>
         <span className="min-w-0">
-          <span className="block truncate text-[14px] font-medium">{m.label}</span>
-          <span className="line-clamp-1 block text-[11.5px] text-subtle">{m.blurb}</span>
+          <span className="block truncate text-lead font-medium">{m.label}</span>
+          <span className="line-clamp-1 block text-small text-subtle">{m.blurb}</span>
         </span>
       </button>
     );
   };
   return (
-    <div className="animate-fade-in fixed inset-0 z-[70] bg-black/45" onPointerDown={onClose}>
-      <div
-        role="dialog"
-        aria-label="More tools"
-        data-testid="more-sheet"
-        onPointerDown={(e) => e.stopPropagation()}
-        className="animate-sheet-up pb-safe absolute inset-x-0 bottom-0 max-h-[85vh] overflow-y-auto rounded-t-2xl border-t border-line bg-panel px-4 pt-2"
-      >
-        <span className="mx-auto mb-3 block h-1 w-10 rounded-full bg-ink/20" />
-        <div className="mb-2 flex items-center">
-          <h2 className="flex-1 text-[15px] font-semibold">More tools</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="flex size-11 items-center justify-center rounded-xl text-muted">
-            <X className="size-5" />
-          </button>
+    <BottomSheet open={open} onClose={onClose} title="More tools" testId="more-sheet">
+      <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">{everyday.map(item)}</div>
+      {devItems.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <div className="label">Developer tools</div>
+          <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">{devItems.map(item)}</div>
         </div>
-        <div className="grid grid-cols-1 gap-2 pb-3 min-[380px]:grid-cols-2">{everyday.map(item)}</div>
-        {devItems.length > 0 && (
-          <>
-            <div className="mb-2 text-[12px] font-medium text-subtle">Developer Tools</div>
-            <div className="grid grid-cols-1 gap-2 pb-3 min-[380px]:grid-cols-2">{devItems.map(item)}</div>
-          </>
-        )}
-        <div className="pb-4">{item(moduleById('settings'))}</div>
+      )}
+      <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">
+        {item(moduleById('activity'))}
+        {item(moduleById('settings'))}
       </div>
-    </div>
+    </BottomSheet>
   );
 }

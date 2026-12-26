@@ -1,3 +1,5 @@
+import { Dialog } from 'radix-ui';
+import { confirmAction } from '../lib/confirm';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Braces,
@@ -169,6 +171,12 @@ function summary(item: ClipItem): string {
   return t.length > 140 ? `${t.slice(0, 140)}…` : t;
 }
 
+/** Clear everything except pinned items, after asking. */
+export async function clearClipboard() {
+  const n = clipboardStore.get().items.filter((i) => !i.pinned).length;
+  if (n && (await confirmAction({ title: 'Clear clipboard history?', body: `${n} item${n === 1 ? '' : 's'} will be removed for good. Pinned items stay.`, confirm: 'Clear', danger: true }))) clipboardStore.clear();
+}
+
 export function timeAgo(at: number): string {
   const s = Math.round((Date.now() - at) / 1000);
   if (s < 45) return 'just now';
@@ -238,10 +246,10 @@ export function SmartClipboardBanner({ className }: { className?: string }) {
           <span className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-accent/25 bg-accent/10 text-accent">{KIND_ICON[detected.kind]}</span>
         )}
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-[11.5px] font-medium text-accent">
+          <div className="flex items-center gap-2 text-small font-medium text-accent">
             <ClipboardList className="size-3" /> {KIND_LABEL[detected.kind]} on your clipboard
           </div>
-          <div className="selectable truncate font-mono text-[12px] text-muted">{summary(detected)}</div>
+          <div className="selectable truncate font-mono text-small text-muted">{summary(detected)}</div>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -311,9 +319,9 @@ export function ClipboardHistory({ compact, onAction }: { compact?: boolean; onA
           onClick={() => clipboardStore.setPaused(!paused)}
           title="Pause Tracking: stop recording what you copy"
         >
-          {paused ? 'Resume' : 'Pause Tracking'}
+          {paused ? 'Resume' : 'Pause'}
         </Button>
-        <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} disabled={!items.some((i) => !i.pinned)} onClick={() => clipboardStore.clear()}>
+        <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} disabled={!items.some((i) => !i.pinned)} onClick={() => void clearClipboard()}>
           Clear
         </Button>
       </div>
@@ -325,7 +333,7 @@ export function ClipboardHistory({ compact, onAction }: { compact?: boolean; onA
               type="button"
               onClick={() => setKind(k)}
               className={cx(
-                'touch-exempt h-7 shrink-0 rounded-full border px-2.5 text-[11.5px] font-medium transition-colors',
+                'touch-exempt h-7 shrink-0 rounded-md border px-2.5 text-small font-medium transition-colors',
                 kind === k ? 'border-accent/50 bg-accent/12 text-fg' : 'border-line text-muted hover:text-fg',
               )}
             >
@@ -335,20 +343,20 @@ export function ClipboardHistory({ compact, onAction }: { compact?: boolean; onA
         </div>
       )}
       {paused && (
-        <div className="rounded-lg border border-warn/25 bg-warn/10 px-3 py-2 text-[12px] text-warn">Tracking is paused. Nothing you copy is recorded until you resume.</div>
+        <div className="rounded-lg border border-warn/25 bg-warn/10 px-3 py-2 text-small text-warn">Tracking is paused. Nothing you copy is recorded until you resume.</div>
       )}
       <div className={cx('flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto', compact ? '-mx-1 px-1' : '')}>
         {list.length === 0 && (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <ClipboardList className="size-5 text-subtle" />
-            <div className="text-[13px] font-medium">{items.length ? 'No matches' : 'Nothing copied yet'}</div>
-            <div className="max-w-xs text-[12px] text-subtle">
+            <div className="text-body font-medium">{items.length ? 'No matches' : 'Nothing copied yet'}</div>
+            <div className="max-w-xs text-small text-subtle">
               Copy something anywhere, then come back. Links, colors and screenshots get one-tap actions.
             </div>
           </div>
         )}
         {list.map((item) => (
-          <div key={item.id} className="group flex items-start gap-2.5 rounded-xl border border-line bg-panel p-2.5 transition-colors hover:border-line-strong">
+          <div key={item.id} className="group flex items-start gap-2.5 rounded-xl border border-line bg-card p-2.5 transition-colors hover:border-line-strong">
             <button type="button" className="touch-exempt flex min-w-0 flex-1 items-start gap-2.5 text-left" onClick={() => void doCopy(item)} title="Copy again">
               {item.kind === 'image' && item.preview ? (
                 <img src={item.preview} alt="" className="size-12 shrink-0 rounded-lg border border-line object-cover" />
@@ -358,10 +366,10 @@ export function ClipboardHistory({ compact, onAction }: { compact?: boolean; onA
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-ink/[0.05] text-muted">{KIND_ICON[item.kind]}</span>
               )}
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="line-clamp-2 font-mono text-[12px] break-all text-fg">{summary(item)}</span>
-                <span className="flex items-center gap-1.5 text-[10.5px] text-subtle">
+                <span className="line-clamp-2 font-mono text-small break-all text-fg">{summary(item)}</span>
+                <span className="flex items-center gap-1.5 text-caption text-subtle">
                   <span className="font-medium text-muted">{KIND_LABEL[item.kind]}</span>· {timeAgo(item.at)}
-                  {copied === item.id && <span className="font-medium text-ok">Copied ✓</span>}
+                  {copied === item.id && <span className="font-medium text-ok">Copied</span>}
                 </span>
               </span>
             </button>
@@ -400,12 +408,12 @@ function ClipMenu({ item, nav, onError, onAction }: { item: ClipItem; nav: NavAp
         {KIND_ICON[item.kind === 'image' ? 'image' : 'json']}
       </IconButton>
       {open && (
-        <div className="animate-pop-in absolute top-full right-0 z-50 mt-1 w-56 rounded-xl bg-panel-2 p-1 shadow-pop">
+        <div className="animate-pop-in absolute top-full right-0 z-50 mt-1 w-56 rounded-xl bg-raised p-1 shadow-pop">
           {actions.map((a) => (
             <button
               key={a.id}
               type="button"
-              className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[12.5px] text-fg hover:bg-ink/[0.07]"
+              className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-body text-fg hover:bg-ink/[0.07]"
               onClick={() => {
                 setOpen(false);
                 void a.run();
@@ -427,42 +435,33 @@ function ClipMenu({ item, nav, onError, onAction }: { item: ClipItem; nav: NavAp
 /** Slide-over history: right drawer on desktop, bottom sheet on phones. */
 export function ClipboardDrawer({ open, onClose, mobile }: { open: boolean; onClose: () => void; mobile: boolean }) {
   const { persist } = useClipboardState();
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-  if (!open) return null;
   return (
-    <div className="animate-fade-in fixed inset-0 z-[80] bg-black/45 backdrop-blur-[1px]" onPointerDown={onClose}>
-      <aside
-        role="dialog"
-        aria-label="Clipboard history"
-        data-testid="clipboard-drawer"
-        onPointerDown={(e) => e.stopPropagation()}
-        className={cx(
-          'absolute flex flex-col gap-3 bg-panel shadow-pop',
-          mobile
-            ? 'animate-sheet-up pb-safe inset-x-0 bottom-0 max-h-[85dvh] rounded-t-2xl border-t border-line px-4 pt-2'
-            : 'animate-drawer-in top-0 right-0 bottom-0 w-[420px] max-w-[92vw] border-l border-line p-4',
-        )}
-      >
+    <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="animate-fade-in fixed inset-0 z-[80] bg-black/50" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          data-testid="clipboard-drawer"
+          className={cx(
+            'fixed z-[81] flex flex-col gap-3 bg-card shadow-pop',
+            mobile ? 'mobile-touch animate-sheet-up pb-safe inset-x-0 bottom-0 max-h-[85dvh] rounded-t-xl border-t border-line px-4 pt-2' : 'animate-drawer-in top-0 right-0 bottom-0 w-[400px] max-w-[92vw] border-l border-line p-4',
+          )}
+        >
         {mobile && <span className="mx-auto mb-1 h-1 w-10 rounded-full bg-ink/20" />}
         <div className="flex items-center gap-2">
-          <ClipboardList className="size-4 text-accent" />
-          <h2 className="flex-1 text-[14px] font-semibold">Clipboard</h2>
+          <Dialog.Title className="flex-1 text-lead font-semibold">Clipboard</Dialog.Title>
           {!mobile && <span className="kbd">{shortcut('V', 'shift')}</span>}
           <IconButton label="Close" onClick={onClose}>
             <X className="size-4" />
           </IconButton>
         </div>
         <ClipboardHistory compact onAction={onClose} />
-        <div className="flex items-center justify-between border-t border-line pt-3 pb-3 text-[11.5px] text-subtle">
+        <div className="flex items-center justify-between border-t border-line pt-3 pb-3 text-small text-subtle">
           <Switch checked={persist} onChange={(v) => clipboardStore.setPersist(v)} label="Keep history after restart" />
           <span>Local only</span>
         </div>
-      </aside>
-    </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
