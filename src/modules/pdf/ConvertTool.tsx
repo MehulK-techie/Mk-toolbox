@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PDFDict, PDFDocument, PDFName, PDFString, PDFHexString, rgb, StandardFonts } from '@cantoo/pdf-lib';
 import { Braces, CheckSquare, Eraser, FileDown, FileImage, FileText, ImagePlus, Images, RotateCcw, RotateCw, ScanText, Square, Trash2, Type } from 'lucide-react';
 import { Badge, Button, CopyButton, cx, Dropzone, Field, Progress, Segmented, Slider, Switch, useToast } from '../../components/ui';
+import { isCancelled, runTask, saved } from '../../lib/activity';
 import { useIntent, useNav } from '../../lib/nav';
 import { errMsg, formatBytes, uid } from '../../lib/format';
 import { canvasToBytes, isImage, loadPdfLib, parseRanges, PDF_FILTER, readFile, renderPage, savePdf } from '../../lib/pdf';
@@ -162,52 +163,61 @@ function ImagesToPdf() {
   const build = async () => {
     setBusy(0);
     try {
-      const doc = await PDFDocument.create();
-      const font = numbers ? await doc.embedFont(StandardFonts.Helvetica) : null;
-      for (let k = 0; k < imgs.length; k++) {
-        const im = imgs[k];
-        const isJpg = /jpe?g$/i.test(im.file.type) || /\.jpe?g$/i.test(im.name);
-        const isPng = im.file.type === 'image/png' || /\.png$/i.test(im.name);
-        // pdf-lib embeds JPEG/PNG as-is; rotated or other formats go through a canvas.
-        let embedded;
-        if (im.rot === 0 && isJpg) embedded = await doc.embedJpg(await readFile(im.file));
-        else if (im.rot === 0 && isPng) embedded = await doc.embedPng(await readFile(im.file));
-        else {
-          const c = await rotatedCanvas(im);
-          embedded = isJpg ? await doc.embedJpg(await canvasToBytes(c, 'image/jpeg', 0.92)) : await doc.embedPng(await canvasToBytes(c, 'image/png'));
-          c.width = c.height = 0;
-        }
-        const quarter = im.rot === 90 || im.rot === 270;
-        const [iw, ih] = quarter ? [im.h, im.w] : [im.w, im.h];
-        const fixed = PAGE_SIZES[size];
-        let page;
-        if (!fixed) {
-          page = doc.addPage([iw * 0.75, ih * 0.75]); // 96 dpi → pt
-          page.drawImage(embedded, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() });
-        } else {
-          const [pw, ph] = iw > ih ? [fixed[1], fixed[0]] : [fixed[0], fixed[1]];
-          page = doc.addPage([pw, ph]);
-          const m = MARGINS[margin];
-          const foot = numbers ? Math.max(0, 22 - m) : 0; // keep the number clear of the image
-          const s = Math.min((pw - m * 2) / iw, (ph - m * 2 - foot) / ih);
-          const w = iw * s;
-          const h = ih * s;
-          page.drawImage(embedded, { x: (pw - w) / 2, y: (ph - h + foot) / 2, width: w, height: h });
-        }
-        if (font) {
-          const label = `${k + 1} / ${imgs.length}`;
-          const fs = 9;
-          const tw = font.widthOfTextAtSize(label, fs);
-          page.drawText(label, { x: (page.getWidth() - tw) / 2, y: Math.max(8, Math.min(14, MARGINS[margin] / 2)), size: fs, font, color: rgb(0.35, 0.35, 0.4) });
-        }
-        setBusy((k + 1) / imgs.length);
-      }
-      doc.setCreator('MK Toolbox');
-      const bytes = await savePdf(doc);
-      const path = await saveBytes(imgs.length === 1 ? `${safeFileName(stripExt(imgs[0].name))}.pdf` : 'images.pdf', bytes, PDF_FILTER);
-      if (path) toast.ok(`Created ${imgs.length}-page PDF · ${formatBytes(bytes.length)}`, { label: 'Show', run: () => void revealPath(path) });
+      await runTask(
+        { title: `Create PDF from ${imgs.length} images`, module: 'pdf', tool: 'convert' },
+        async ({ tick }) => {
+          const doc = await PDFDocument.create();
+          const font = numbers ? await doc.embedFont(StandardFonts.Helvetica) : null;
+          for (let k = 0; k < imgs.length; k++) {
+            const im = imgs[k];
+            const isJpg = /jpe?g$/i.test(im.file.type) || /\.jpe?g$/i.test(im.name);
+            const isPng = im.file.type === 'image/png' || /\.png$/i.test(im.name);
+            // pdf-lib embeds JPEG/PNG as-is; rotated or other formats go through a canvas.
+            let embedded;
+            if (im.rot === 0 && isJpg) embedded = await doc.embedJpg(await readFile(im.file));
+            else if (im.rot === 0 && isPng) embedded = await doc.embedPng(await readFile(im.file));
+            else {
+              const c = await rotatedCanvas(im);
+              embedded = isJpg ? await doc.embedJpg(await canvasToBytes(c, 'image/jpeg', 0.92)) : await doc.embedPng(await canvasToBytes(c, 'image/png'));
+              c.width = c.height = 0;
+            }
+            const quarter = im.rot === 90 || im.rot === 270;
+            const [iw, ih] = quarter ? [im.h, im.w] : [im.w, im.h];
+            const fixed = PAGE_SIZES[size];
+            let page;
+            if (!fixed) {
+              page = doc.addPage([iw * 0.75, ih * 0.75]); // 96 dpi → pt
+              page.drawImage(embedded, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() });
+            } else {
+              const [pw, ph] = iw > ih ? [fixed[1], fixed[0]] : [fixed[0], fixed[1]];
+              page = doc.addPage([pw, ph]);
+              const m = MARGINS[margin];
+              const foot = numbers ? Math.max(0, 22 - m) : 0; // keep the number clear of the image
+              const s = Math.min((pw - m * 2) / iw, (ph - m * 2 - foot) / ih);
+              const w = iw * s;
+              const h = ih * s;
+              page.drawImage(embedded, { x: (pw - w) / 2, y: (ph - h + foot) / 2, width: w, height: h });
+            }
+            if (font) {
+              const label = `${k + 1} / ${imgs.length}`;
+              const fs = 9;
+              const tw = font.widthOfTextAtSize(label, fs);
+              page.drawText(label, { x: (page.getWidth() - tw) / 2, y: Math.max(8, Math.min(14, MARGINS[margin] / 2)), size: fs, font, color: rgb(0.35, 0.35, 0.4) });
+            }
+            setBusy((k + 1) / imgs.length);
+            tick((k + 1) / imgs.length, `Image ${k + 1} of ${imgs.length}`);
+          }
+          doc.setCreator('MK Toolbox');
+          const bytes = await savePdf(doc);
+          tick(null, 'Choose where to save');
+          const path = await saveBytes(imgs.length === 1 ? `${safeFileName(stripExt(imgs[0].name))}.pdf` : 'images.pdf', bytes, PDF_FILTER);
+          if (path) toast.ok(`Created ${imgs.length}-page PDF · ${formatBytes(bytes.length)}`, { label: 'Show', run: () => void revealPath(path) });
+          return saved(path, bytes.length);
+        },
+        (r) => r,
+      );
     } catch (e) {
-      toast.error(errMsg(e));
+      if (!isCancelled(e)) toast.error(errMsg(e));
     } finally {
       setBusy(null);
     }
@@ -222,12 +232,23 @@ function ImagesToPdf() {
       main={
         <div className="flex flex-col gap-4">
           {imgs.length === 0 ? (
-            <Dropzone accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.png,.jpg,.jpeg,.webp,.avif" onFiles={(f) => void add(f)} title="Drop PNG, JPG or WebP images" subtitle="Each image becomes one page: reorder, rotate and remove them before exporting" icon={<ImagePlus className="size-4" />} />
+            <Dropzone
+              accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.png,.jpg,.jpeg,.webp,.avif"
+              onFiles={(f) => void add(f)}
+              title="Drop PNG, JPG or WebP images"
+              subtitle="Each image becomes one page: reorder, rotate and remove them before exporting"
+              icon={<ImagePlus className="size-4" />}
+            />
           ) : (
             <>
               {/* Selection + bulk actions */}
-              <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-panel-2/95 px-2 py-1.5 backdrop-blur">
-                <Button size="sm" variant="ghost" icon={allSelected ? <CheckSquare className="size-3.5" /> : <Square className="size-3.5" />} onClick={() => setSelected(allSelected ? new Set() : new Set(imgs.map((i) => i.id)))}>
+              <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-raised/95 px-2 py-1.5 backdrop-blur">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={allSelected ? <CheckSquare className="size-3.5" /> : <Square className="size-3.5" />}
+                  onClick={() => setSelected(allSelected ? new Set() : new Set(imgs.map((i) => i.id)))}
+                >
                   {allSelected ? 'Select none' : 'Select all'}
                 </Button>
                 {sel.length > 0 && (
@@ -243,7 +264,7 @@ function ImagesToPdf() {
                   </>
                 )}
                 <span className="ml-auto flex items-center gap-1">
-                  <span className="hidden text-[11.5px] text-subtle sm:inline">Apply rotation to all</span>
+                  <span className="hidden text-small text-subtle sm:inline">Apply rotation to all</span>
                   <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} onClick={() => rotate('all', -90)} title="Rotate every image 90° left" aria-label="Rotate all left" />
                   <Button size="sm" variant="ghost" icon={<RotateCw className="size-3.5" />} onClick={() => rotate('all', 90)} title="Rotate every image 90° right" aria-label="Rotate all right" />
                 </span>
@@ -282,7 +303,13 @@ function ImagesToPdf() {
                   </>
                 )}
               />
-              <Dropzone compact accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.png,.jpg,.jpeg,.webp,.avif" onFiles={(f) => void add(f)} title="Add more images" subtitle={mobile ? 'Tap to choose more photos' : `Click a card to select it, Shift-click for a range, ${MOD}-click to add`} />
+              <Dropzone
+                compact
+                accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.png,.jpg,.jpeg,.webp,.avif"
+                onFiles={(f) => void add(f)}
+                title="Add more images"
+                subtitle={mobile ? 'Tap to choose more photos' : `Click a card to select it, Shift-click for a range, ${MOD}-click to add`}
+              />
             </>
           )}
         </div>
@@ -359,7 +386,13 @@ function PdfToImages({ state }: { state: ReturnType<typeof usePdfFile> }) {
   const applyRange = () => {
     if (!pdf) return;
     try {
-      setPicked(new Set(parseRanges(range, pdf.pageCount).flat().map((i) => i + 1)));
+      setPicked(
+        new Set(
+          parseRanges(range, pdf.pageCount)
+            .flat()
+            .map((i) => i + 1),
+        ),
+      );
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -368,24 +401,32 @@ function PdfToImages({ state }: { state: ReturnType<typeof usePdfFile> }) {
   const run = async () => {
     if (!pdf) return;
     try {
-      const folder = await pickFolder('Choose a folder for the page images');
-      if (!folder) return;
-      setProgress(0);
-      const base = safeFileName(stripExt(pdf.name));
-      const pad = String(pdf.pageCount).length;
-      const ext = fmt === 'jpeg' ? 'jpg' : fmt;
-      for (let k = 0; k < pages.length; k++) {
-        const page = await pdf.doc.getPage(pages[k]);
-        const canvas = await renderPage(page, Number(dpi) / 72);
-        const data = await encodeCanvas(canvas, fmt, quality);
-        canvas.width = canvas.height = 0;
-        page.cleanup();
-        await writeFilesToFolder(folder, [{ name: `${base}-p${String(pages[k]).padStart(pad, '0')}.${ext}`, data }]);
-        setProgress((k + 1) / pages.length);
-      }
-      toast.ok(`Exported ${pages.length} page image${pages.length === 1 ? '' : 's'}`, { label: 'Open folder', run: () => void revealPath(folder) });
+      await runTask(
+        { title: `Export pages of ${pdf.name}`, module: 'pdf', tool: 'convert' },
+        async ({ tick }) => {
+          const folder = await pickFolder('Choose a folder for the page images');
+          if (!folder) return saved(null);
+          setProgress(0);
+          const base = safeFileName(stripExt(pdf.name));
+          const pad = String(pdf.pageCount).length;
+          const ext = fmt === 'jpeg' ? 'jpg' : fmt;
+          for (let k = 0; k < pages.length; k++) {
+            const page = await pdf.doc.getPage(pages[k]);
+            const canvas = await renderPage(page, Number(dpi) / 72);
+            const data = await encodeCanvas(canvas, fmt, quality);
+            canvas.width = canvas.height = 0;
+            page.cleanup();
+            await writeFilesToFolder(folder, [{ name: `${base}-p${String(pages[k]).padStart(pad, '0')}.${ext}`, data }]);
+            setProgress((k + 1) / pages.length);
+            tick((k + 1) / pages.length, `Page ${k + 1} of ${pages.length}`);
+          }
+          toast.ok(`Exported ${pages.length} page image${pages.length === 1 ? '' : 's'}`, { label: 'Open folder', run: () => void revealPath(folder) });
+          return saved(folder);
+        },
+        (r) => r,
+      );
     } catch (e) {
-      toast.error(errMsg(e));
+      if (!isCancelled(e)) toast.error(errMsg(e));
     } finally {
       setProgress(null);
     }
@@ -401,7 +442,12 @@ function PdfToImages({ state }: { state: ReturnType<typeof usePdfFile> }) {
               <FileCard name={p.name} size={p.size} pages={p.pageCount} onClear={state.clear} />
               {progress != null && <Progress value={progress * 100} />}
               <div className="flex flex-wrap items-center gap-2">
-                <Button size="sm" variant="ghost" icon={picked.size === p.pageCount ? <CheckSquare className="size-3.5" /> : <Square className="size-3.5" />} onClick={() => setPicked(picked.size === p.pageCount ? new Set() : new Set(Array.from({ length: p.pageCount }, (_, i) => i + 1)))}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={picked.size === p.pageCount ? <CheckSquare className="size-3.5" /> : <Square className="size-3.5" />}
+                  onClick={() => setPicked(picked.size === p.pageCount ? new Set() : new Set(Array.from({ length: p.pageCount }, (_, i) => i + 1)))}
+                >
                   {picked.size === p.pageCount ? 'Select none' : 'Select all'}
                 </Button>
                 <form
@@ -411,12 +457,12 @@ function PdfToImages({ state }: { state: ReturnType<typeof usePdfFile> }) {
                     applyRange();
                   }}
                 >
-                  <input className="input h-7 w-36 font-mono text-[12px]" placeholder="e.g. 1-3, 7" value={range} onChange={(e) => setRange(e.target.value)} />
+                  <input className="input h-7 w-36 font-mono text-small" placeholder="e.g. 1-3, 7" value={range} onChange={(e) => setRange(e.target.value)} />
                   <Button size="sm" type="submit" disabled={!range.trim()}>
                     Select range
                   </Button>
                 </form>
-                <span className="ml-auto text-[11.5px] text-subtle">{picked.size ? `${picked.size} selected` : 'No selection = every page'}</span>
+                <span className="ml-auto text-small text-subtle">{picked.size ? `${picked.size} selected` : 'No selection = every page'}</span>
               </div>
               <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))' }}>
                 {Array.from({ length: p.pageCount }, (_, i) => i + 1).map((n) => {
@@ -435,11 +481,23 @@ function PdfToImages({ state }: { state: ReturnType<typeof usePdfFile> }) {
                       }
                       className="group flex flex-col gap-1 text-left"
                     >
-                      <div className={cx('relative aspect-[3/4] overflow-hidden rounded-lg border bg-ink/[0.03] p-1 transition-[border-color,box-shadow]', on ? 'border-accent ring-2 ring-accent/30' : 'border-line group-hover:border-line-strong')}>
+                      <div
+                        className={cx(
+                          'relative aspect-[3/4] overflow-hidden rounded-lg border bg-ink/[0.03] p-1 transition-[border-color,box-shadow]',
+                          on ? 'border-accent ring-2 ring-accent/30' : 'border-line group-hover:border-line-strong',
+                        )}
+                      >
                         <PageThumb doc={p.doc} page={n} className="h-full w-full" px={160} />
-                        <span className={cx('absolute top-1.5 left-1.5 flex size-4 items-center justify-center rounded border text-[10px]', on ? 'border-accent bg-accent text-accent-ink' : 'border-white/40 bg-black/50 opacity-0 group-hover:opacity-100')}>{on && '✓'}</span>
+                        <span
+                          className={cx(
+                            'absolute top-1.5 left-1.5 flex size-4 items-center justify-center rounded border text-caption',
+                            on ? 'border-accent bg-accent text-accent-ink' : 'border-white/40 bg-black/50 opacity-0 group-hover:opacity-100',
+                          )}
+                        >
+                          {on && '✓'}
+                        </span>
                       </div>
-                      <span className="text-center font-mono text-[11px] text-subtle">{n}</span>
+                      <span className="text-center font-mono text-caption text-subtle">{n}</span>
                     </button>
                   );
                 })}
@@ -481,7 +539,7 @@ function PdfToImages({ state }: { state: ReturnType<typeof usePdfFile> }) {
           <Button variant="primary" size="lg" icon={<FileImage className="size-4" />} disabled={!pdf} loading={progress != null} onClick={() => void run()}>
             Export {picked.size ? `${picked.size} selected` : 'all'} page{pages.length === 1 ? '' : 's'}
           </Button>
-          <p className="text-[11.5px] leading-relaxed text-subtle">Pages are rendered locally with pdf.js. Use 300 DPI for print, 600 DPI for tiny text or diagrams.</p>
+          <p className="text-small leading-relaxed text-subtle">Pages are rendered locally with pdf.js. Use 300 DPI for print, 600 DPI for tiny text or diagrams.</p>
         </>
       }
     />
@@ -513,7 +571,11 @@ function ExtractText({ state }: { state: ReturnType<typeof usePdfFile> }) {
     if (!pdf) return;
     let list: number[];
     try {
-      list = range.trim() ? parseRanges(range, pdf.pageCount).flat().map((i) => i + 1) : Array.from({ length: pdf.pageCount }, (_, i) => i + 1);
+      list = range.trim()
+        ? parseRanges(range, pdf.pageCount)
+            .flat()
+            .map((i) => i + 1)
+        : Array.from({ length: pdf.pageCount }, (_, i) => i + 1);
     } catch (e) {
       return toast.error(errMsg(e));
     }
@@ -521,26 +583,34 @@ function ExtractText({ state }: { state: ReturnType<typeof usePdfFile> }) {
     let ocrCount = 0;
     const parts: string[] = [];
     try {
-      for (let k = 0; k < list.length; k++) {
-        const n = list[k];
-        setProgress({ p: k / list.length, label: `Reading page ${n} (${k + 1} of ${list.length})` });
-        const page = await pdf.doc.getPage(n);
-        let body = format === 'md' ? await pageMarkdown(page) : await pageText(page);
-        if (ocr && body.replace(/\s/g, '').length < 25) {
-          setProgress({ p: k / list.length, label: `OCR on page ${n} (scanned)…` });
-          const canvas = await renderPage(page, 2.5);
-          const res = await recognize(canvas, { langs, engine: 'auto', nativeAvailable: has('tesseract') });
-          canvas.width = canvas.height = 0;
-          body = res.text;
-          ocrCount++;
-        }
-        page.cleanup();
-        parts.push(list.length > 1 ? (format === 'md' ? `## Page ${n}\n\n${body}` : `--- Page ${n} ---\n${body}`) : body);
-        setText(parts.join('\n\n'));
-      }
+      await runTask(
+        { title: `Extract text from ${pdf.name}`, module: 'pdf', tool: 'convert' },
+        async ({ tick, signal }) => {
+          for (let k = 0; k < list.length; k++) {
+            const n = list[k];
+            setProgress({ p: k / list.length, label: `Reading page ${n} (${k + 1} of ${list.length})` });
+            tick(k / list.length, `Page ${k + 1} of ${list.length}`);
+            const page = await pdf.doc.getPage(n);
+            let body = format === 'md' ? await pageMarkdown(page) : await pageText(page);
+            if (ocr && body.replace(/\s/g, '').length < 25) {
+              setProgress({ p: k / list.length, label: `OCR on page ${n} (scanned)…` });
+              const canvas = await renderPage(page, 2.5);
+              const res = await recognize(canvas, { langs, engine: 'auto', nativeAvailable: has('tesseract'), signal });
+              canvas.width = canvas.height = 0;
+              body = res.text;
+              ocrCount++;
+            }
+            page.cleanup();
+            parts.push(list.length > 1 ? (format === 'md' ? `## Page ${n}\n\n${body}` : `--- Page ${n} ---\n${body}`) : body);
+            setText(parts.join('\n\n'));
+          }
+          return parts.join('\n\n');
+        },
+        (copy) => ({ copy }),
+      );
       setOcrPages(ocrCount);
     } catch (e) {
-      toast.error(errMsg(e));
+      if (!isCancelled(e)) toast.error(errMsg(e));
     } finally {
       setProgress(null);
     }
@@ -557,10 +627,15 @@ function ExtractText({ state }: { state: ReturnType<typeof usePdfFile> }) {
               {progress && (
                 <div className="flex flex-col gap-1.5">
                   <Progress value={progress.p * 100} />
-                  <span className="text-[11.5px] text-subtle">{progress.label}</span>
+                  <span className="text-small text-subtle">{progress.label}</span>
                 </div>
               )}
-              <textarea className="textarea min-h-[420px] flex-1" value={text} onChange={(e) => setText(e.target.value)} placeholder={format === 'md' ? 'Markdown appears here: headings, lists and paragraphs rebuilt from the layout. Editable.' : 'Extracted text appears here. Editable.'} />
+              <textarea
+                className="textarea min-h-[420px] flex-1"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={format === 'md' ? 'Markdown appears here: headings, lists and paragraphs rebuilt from the layout. Editable.' : 'Extracted text appears here. Editable.'}
+              />
             </div>
           )}
         </PdfLoader>
@@ -619,7 +694,10 @@ function LangPicker({ langs, onChange }: { langs: OcrLang[]; onChange: (l: OcrLa
             key={l}
             type="button"
             onClick={() => onChange(langs.includes(l) ? (langs.length > 1 ? langs.filter((x) => x !== l) : langs) : [...langs, l])}
-            className={cx('h-8 flex-1 rounded-lg border text-[12px] transition-[background-color,border-color,color,transform] active:scale-[0.97]', langs.includes(l) ? 'border-accent/50 bg-accent/10 text-fg' : 'border-line text-muted hover:text-fg')}
+            className={cx(
+              'h-8 flex-1 rounded-lg border text-small transition-[background-color,border-color,color,transform] active:scale-[0.97]',
+              langs.includes(l) ? 'border-accent/50 bg-accent/10 text-fg' : 'border-line text-muted hover:text-fg',
+            )}
           >
             {l === 'eng' ? 'English' : 'हिन्दी Hindi'}
           </button>
@@ -668,31 +746,39 @@ function Metadata({ state }: { state: ReturnType<typeof usePdfFile> }) {
     if (!pdf || !meta) return;
     setBusy(true);
     try {
-      const doc = await loadPdfLib(pdf.bytes, { password: pdf.password });
-      const ctx = doc.context;
-      if (strip) {
-        const info = ctx.lookup(ctx.trailerInfo.Info);
-        if (info instanceof PDFDict) for (const k of info.keys()) info.delete(k);
-        doc.catalog.delete(PDFName.of('Metadata'));
-        doc.catalog.delete(PDFName.of('PieceInfo'));
-        for (const page of doc.getPages()) {
-          page.node.delete(PDFName.of('Metadata'));
-          page.node.delete(PDFName.of('PieceInfo'));
-        }
-      } else {
-        doc.setTitle(meta.Title);
-        doc.setAuthor(meta.Author);
-        doc.setSubject(meta.Subject);
-        doc.setKeywords(meta.Keywords ? meta.Keywords.split(/[,;]\s*/) : []);
-        doc.setCreator(meta.Creator);
-        doc.setProducer(meta.Producer);
-        doc.catalog.delete(PDFName.of('Metadata')); // stale XMP would contradict the new values
-      }
-      const bytes = await savePdf(doc);
-      const path = await saveBytes(`${safeFileName(stripExt(pdf.name))}${strip ? '-clean' : ''}.pdf`, bytes, PDF_FILTER);
-      if (path) toast.ok(strip ? 'All metadata removed' : 'Metadata updated', { label: 'Show', run: () => void revealPath(path) });
+      await runTask(
+        { title: `${strip ? 'Strip' : 'Edit'} metadata of ${pdf.name}`, module: 'pdf', tool: 'convert' },
+        async ({ tick }) => {
+          const doc = await loadPdfLib(pdf.bytes, { password: pdf.password });
+          const ctx = doc.context;
+          if (strip) {
+            const info = ctx.lookup(ctx.trailerInfo.Info);
+            if (info instanceof PDFDict) for (const k of info.keys()) info.delete(k);
+            doc.catalog.delete(PDFName.of('Metadata'));
+            doc.catalog.delete(PDFName.of('PieceInfo'));
+            for (const page of doc.getPages()) {
+              page.node.delete(PDFName.of('Metadata'));
+              page.node.delete(PDFName.of('PieceInfo'));
+            }
+          } else {
+            doc.setTitle(meta.Title);
+            doc.setAuthor(meta.Author);
+            doc.setSubject(meta.Subject);
+            doc.setKeywords(meta.Keywords ? meta.Keywords.split(/[,;]\s*/) : []);
+            doc.setCreator(meta.Creator);
+            doc.setProducer(meta.Producer);
+            doc.catalog.delete(PDFName.of('Metadata')); // stale XMP would contradict the new values
+          }
+          const bytes = await savePdf(doc);
+          tick(null, 'Choose where to save');
+          const path = await saveBytes(`${safeFileName(stripExt(pdf.name))}${strip ? '-clean' : ''}.pdf`, bytes, PDF_FILTER);
+          if (path) toast.ok(strip ? 'All metadata removed' : 'Metadata updated', { label: 'Show', run: () => void revealPath(path) });
+          return saved(path, bytes.length);
+        },
+        (r) => r,
+      );
     } catch (e) {
-      toast.error(errMsg(e));
+      if (!isCancelled(e)) toast.error(errMsg(e));
     } finally {
       setBusy(false);
     }
@@ -707,17 +793,17 @@ function Metadata({ state }: { state: ReturnType<typeof usePdfFile> }) {
             <div className="flex flex-col gap-4">
               <FileCard name={p.name} size={p.size} pages={p.pageCount} onClear={state.clear} extra={hasXmp ? <Badge tone="warn">XMP metadata</Badge> : undefined} />
               {meta && (
-                <div className="grid grid-cols-2 gap-4 rounded-xl border border-line bg-panel p-5">
+                <div className="grid grid-cols-2 gap-4 rounded-xl border border-line bg-card p-5">
                   {FIELDS.map((f) => (
                     <Field key={f} label={f}>
                       <input className="input" value={meta[f]} onChange={(e) => setMeta({ ...meta, [f]: e.target.value })} placeholder="—" />
                     </Field>
                   ))}
                   <Field label="Created">
-                    <div className="input flex items-center font-mono text-[12px] text-muted">{meta.CreationDate || '—'}</div>
+                    <div className="input flex items-center font-mono text-small text-muted">{meta.CreationDate || '—'}</div>
                   </Field>
                   <Field label="Modified">
-                    <div className="input flex items-center font-mono text-[12px] text-muted">{meta.ModDate || '—'}</div>
+                    <div className="input flex items-center font-mono text-small text-muted">{meta.ModDate || '—'}</div>
                   </Field>
                 </div>
               )}
@@ -733,7 +819,7 @@ function Metadata({ state }: { state: ReturnType<typeof usePdfFile> }) {
           <Button size="lg" disabled={!meta} loading={busy} onClick={() => void save(false)}>
             Save edited fields
           </Button>
-          <p className="text-[11.5px] leading-relaxed text-subtle">Strip removes the Info dictionary (title, author, software, dates), XMP packets and per-page private data.</p>
+          <p className="text-small leading-relaxed text-subtle">Strip removes the Info dictionary (title, author, software, dates), XMP packets and per-page private data.</p>
         </>
       }
     />

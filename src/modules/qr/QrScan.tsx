@@ -92,7 +92,7 @@ export default function QrScan() {
           >
             Scan clipboard image
           </Button>
-          <label className="inline-flex h-8 cursor-default items-center gap-2 rounded-lg border border-line bg-panel-3 px-3 text-[12.5px] font-medium hover:border-line-strong md:hidden max-md:h-10">
+          <label className="inline-flex h-8 cursor-default items-center gap-2 rounded-lg border border-line bg-control px-3 text-body font-medium hover:border-line-strong md:hidden max-md:h-10">
             <Camera className="size-3.5" /> Take photo
             <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => e.target.files?.[0] && void decode(e.target.files[0])} />
           </label>
@@ -104,16 +104,16 @@ export default function QrScan() {
             </div>
             <div className="flex min-w-0 flex-col gap-2">
               {scanning ? (
-                <span className="text-[12.5px] text-subtle">Looking for a QR code…</span>
+                <span className="text-body text-subtle">Looking for a QR code…</span>
               ) : scan.text && info ? (
                 <>
                   <div className="flex items-center gap-2">
                     <Badge tone="ok">Found</Badge>
                     <Badge>{info.kind}</Badge>
                   </div>
-                  <pre className="selectable max-h-40 overflow-auto rounded-lg border border-line bg-bg p-2.5 font-mono text-[12px] break-all whitespace-pre-wrap">{scan.text}</pre>
+                  <pre className="selectable max-h-40 overflow-auto rounded-lg border border-line bg-canvas p-2.5 font-mono text-small break-all whitespace-pre-wrap">{scan.text}</pre>
                   {info.fields && (
-                    <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12px]">
+                    <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-small">
                       {info.fields.map(([k, v]) => (
                         <div key={k} className="contents">
                           <span className="text-subtle">{k}</span>
@@ -132,7 +132,7 @@ export default function QrScan() {
                   </div>
                 </>
               ) : (
-                <span className="text-[12.5px] text-subtle">No QR code found in this image.</span>
+                <span className="text-body text-subtle">No QR code found in this image.</span>
               )}
             </div>
           </div>

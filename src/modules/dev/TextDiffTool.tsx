@@ -148,8 +148,8 @@ export default function TextDiffTool() {
           {result.added + result.removed === 0 && !result.error && <Badge>identical</Badge>}
         </div>
       </div>
-      {result.error && <div className="font-mono text-[12px] text-err">{result.error}</div>}
-      <div className="selectable min-h-0 flex-1 overflow-auto rounded-xl border border-line bg-panel py-1 font-mono text-[12px] leading-[1.65]">
+      {result.error && <div className="font-mono text-small text-err">{result.error}</div>}
+      <div className="selectable min-h-0 flex-1 overflow-auto rounded-xl border border-line bg-card py-1 font-mono text-small leading-[1.65]">
         {view === 'split'
           ? result.rows.map((r, i) => (
               <div key={i} className="grid grid-cols-2 divide-x divide-line">

@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { convertFileSrc } from '@tauri-apps/api/core';
-import { save as saveDialog } from '@tauri-apps/plugin-dialog';
-import { AlertTriangle, Ban, CheckCircle2, Clapperboard, FileVideo, FolderOpen, Image as ImageIcon, Minimize2, Music, Scissors } from 'lucide-react';
-import { Badge, Button, CopyButton, Field, Progress, Segmented, Slider, StatRow, Switch, useToast } from '../../components/ui';
+import { Ban, Clapperboard, FileVideo, FolderOpen, Image as ImageIcon, Minimize2, Music, Scissors } from 'lucide-react';
+import { beginTask, cancelTask, endTask, updateTask } from '../../lib/activity';
+import { Button, CopyButton, Disclosure, Dropzone, Field, HeaderAction, Notice, Progress, Segmented, Slider, StatRow, Switch, useToast } from '../../components/ui';
 import { useIntent } from '../../lib/nav';
-import { INSTALL, useSystem } from '../../lib/system';
-import { api, baseName, dirName, fileToTempPath, getOutputDir, invoke, isTauri, isTempCopy, onEvent, pickFiles, revealPath, stripExt } from '../../lib/tauri';
-import { join } from '@tauri-apps/api/path';
+import { INSTALL, installOs, useSystem } from '../../lib/system';
+import { api, baseName, fileToTempPath, invoke, isTauri, mediaSrc, onEvent, pickFiles, pickSavePath, releaseTemp, revealPath, stripExt } from '../../lib/tauri';
 import { useInbox } from '../../lib/inbox';
 import { errMsg, formatBytes, formatDuration, parseTimestamp, savings, toTimestamp, uid } from '../../lib/format';
 
@@ -29,9 +27,7 @@ interface FfEvent {
 
 type Mode = 'trim' | 'compress' | 'gif' | 'mp3';
 
-const MEDIA_FILTERS = [
-  { name: 'Video & audio', extensions: ['mp4', 'mkv', 'mov', 'webm', 'avi', 'm4v', 'flv', 'wmv', 'ts', 'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus'] },
-];
+const MEDIA_FILTERS = [{ name: 'Video & audio', extensions: ['mp4', 'mkv', 'mov', 'webm', 'avi', 'm4v', 'flv', 'wmv', 'ts', 'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus'] }];
 
 export default function Trimmer() {
   const toast = useToast();
@@ -57,7 +53,11 @@ export default function Trimmer() {
   }, [intent?.seq, intent?.data.mode]);
 
   useEffect(() => {
-    const un = onEvent<FfEvent>('ffmpeg-progress', (e) => setJob((j) => (j && j.id === e.id ? { ...j, ...e } : j)));
+    const un = onEvent<FfEvent>('ffmpeg-progress', (e) => {
+      setJob((j) => (j && j.id === e.id ? { ...j, ...e } : j));
+      if (e.status === 'running') updateTask(e.id, { percent: e.percent, detail: e.speed ? `${e.speed} speed` : undefined });
+      else endTask(e.id, { status: e.status, message: e.message ?? undefined, path: e.output ?? undefined, size: e.size ?? undefined });
+    });
     return () => void un.then((f) => f());
   }, []);
 
@@ -82,7 +82,10 @@ export default function Trimmer() {
   const load = async (p: string) => {
     try {
       const pr = await invoke<Probe>('probe_media', { path: p });
-      setPath(p);
+      setPath((old) => {
+        if (old !== p) releaseTemp(old);
+        return p;
+      });
       setProbe(pr);
       setStart('00:00:00');
       setEnd(toTimestamp(pr.duration ?? 0, true));
@@ -102,14 +105,22 @@ export default function Trimmer() {
   const run = async () => {
     if (!path || !probe) return;
     const ext = mode === 'compress' ? 'mp4' : mode === 'gif' ? 'gif' : mode === 'mp3' ? 'mp3' : (path.split('.').pop() ?? 'mp4');
-    const suffix = mode === 'compress' ? `-crf${crf}` : mode === 'gif' ? '' : mode === 'mp3' ? '' : `-trim`;
-    // Dropped files live in a temp copy: suggest the Downloads folder instead.
-    const defaultOut = isTempCopy(path)
-      ? await join(await getOutputDir(), `${stripExt(baseName(path).replace(/^[0-9a-z]+-/, ''))}${suffix}.${ext}`)
-      : `${stripExt(path)}${suffix}.${ext}`;
-    const out = await saveDialog({ defaultPath: defaultOut, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    const suffix = mode === 'compress' ? '-smaller' : mode === 'trim' ? '-trim' : '';
+    let out: string | null;
+    try {
+      out = await pickSavePath(`${stripExt(baseName(path))}${suffix}.${ext}`, path, [{ name: ext.toUpperCase(), extensions: [ext] }]);
+    } catch (err) {
+      return toast.error(errMsg(err));
+    }
     if (!out) return;
     const id = uid('ff');
+    beginTask({
+      id,
+      title: `${{ trim: 'Trim', compress: 'Compress', gif: 'Make GIF from', mp3: 'Extract audio from' }[mode]} ${baseName(path)}`,
+      module: 'media',
+      tool: 'trim',
+      cancel: () => void api.cancelJob(id),
+    });
     setJob({ id, status: 'running', percent: 0, speed: null, output: null, size: null, message: null, input: path });
     try {
       await invoke('start_ffmpeg_job', {
@@ -132,61 +143,56 @@ export default function Trimmer() {
         },
       });
     } catch (err) {
+      endTask(id, { status: 'error', message: errMsg(err) });
       setJob((j) => (j ? { ...j, status: 'error', message: errMsg(err) } : j));
     }
   };
 
-  const os = report?.os === 'windows' ? 'windows' : 'fedora';
-  const preview = path && isTauri ? convertFileSrc(path) : null;
+  const os = installOs(report?.os);
+  const preview = path && isTauri ? mediaSrc(path) : null;
+  const action = (
+    <Button
+      variant="primary"
+      icon={mode === 'trim' ? <Scissors className="size-4" /> : mode === 'gif' ? <ImageIcon className="size-4" /> : mode === 'mp3' ? <Music className="size-4" /> : <Minimize2 className="size-4" />}
+      disabled={!path || !!rangeError || job?.status === 'running' || !has('ffmpeg')}
+      onClick={() => void run()}
+    >
+      {{ trim: 'Trim video', compress: 'Compress video', gif: 'Make GIF', mp3: 'Extract MP3' }[mode]}
+    </Button>
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+      <HeaderAction>{action}</HeaderAction>
       <div className="min-w-0 flex-1 p-4 md:overflow-y-auto md:p-6">
         <div className="flex flex-col gap-4">
           {report && !has('ffmpeg') && (
-            <div className="flex flex-col gap-2 rounded-xl border border-warn/25 bg-warn/[0.06] p-4">
-              <div className="flex items-center gap-2 text-[13px] font-medium text-warn">
-                <AlertTriangle className="size-4" /> ffmpeg is required for trimming and compression
-              </div>
-              <div className="flex items-center gap-2">
-                <code className="selectable min-w-0 flex-1 truncate rounded-md bg-bg px-2.5 py-1.5 font-mono text-[11.5px]">{INSTALL.ffmpeg[os]}</code>
+            <Notice tone="warn" title="ffmpeg is needed to trim and convert">
+              <div className="flex items-center gap-2 pt-1">
+                <code className="selectable min-w-0 flex-1 truncate rounded-md bg-canvas px-2.5 py-1.5 font-mono text-small text-fg">{INSTALL.ffmpeg[os]}</code>
                 <CopyButton text={INSTALL.ffmpeg[os]} />
               </div>
-            </div>
+            </Notice>
           )}
           {!path ? (
-            <button
-              type="button"
-              onClick={() => void open()}
-              disabled={importing}
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.currentTarget.classList.add('dropzone-active');
-              }}
-              onDragLeave={(e) => e.currentTarget.classList.remove('dropzone-active')}
-              onDrop={(e) => {
-                e.preventDefault();
-                e.currentTarget.classList.remove('dropzone-active');
-                const f = e.dataTransfer.files[0];
-                if (f) void fromFile(f);
-              }}
-              className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong bg-panel/60 px-6 py-12 transition-colors hover:border-ink/25 hover:bg-panel"
-            >
-              <div className="mb-1 flex size-11 items-center justify-center rounded-xl border border-line bg-panel-2 text-muted">
-                <Clapperboard className="size-4" />
-              </div>
-              <div className="text-[13px] font-medium">{importing ? 'Preparing file…' : 'Drop or choose a video or audio file'}</div>
-              <div className="text-[11.5px] text-subtle">MP4, MKV, MOV, WebM, MP3, M4A, WAV, FLAC… processed locally by ffmpeg</div>
-            </button>
+            <Dropzone
+              accept={MEDIA_FILTERS[0].extensions.map((x) => `.${x}`).join(',')}
+              multiple={false}
+              icon={<Clapperboard className="size-5" />}
+              title={importing ? 'Preparing file…' : 'Drop a video or audio file, or click to choose'}
+              subtitle="MP4, MKV, MOV, WebM, MP3, M4A, WAV or FLAC. It stays on this computer."
+              onFiles={(files) => void fromFile(files[0])}
+              onPick={() => void open()}
+            />
           ) : (
             <>
-              <div className="flex items-center gap-3 rounded-xl border border-line bg-panel px-3.5 py-2.5">
+              <div className="flex items-center gap-3 rounded-lg border border-line bg-card px-3.5 py-2.5">
                 <div className="flex size-8 items-center justify-center rounded-lg bg-accent/10 text-accent">{probe?.hasVideo ? <FileVideo className="size-4" /> : <Music className="size-4" />}</div>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-medium" title={path}>
+                  <div className="truncate text-body font-medium" title={path}>
                     {baseName(path)}
                   </div>
-                  <div className="font-mono text-[11px] text-subtle">
+                  <div className="font-mono text-caption text-subtle">
                     {formatBytes(probe?.size)} · {formatDuration(probe?.duration)} · {probe?.hasVideo ? 'video' : 'audio only'}
                   </div>
                 </div>
@@ -195,7 +201,7 @@ export default function Trimmer() {
                 </Button>
               </div>
               {preview && (
-                <div className="overflow-hidden rounded-xl border border-line bg-black">
+                <div className="overflow-hidden rounded-lg border border-line bg-black">
                   {probe?.hasVideo ? (
                     <video ref={videoRef} src={preview} controls className="max-h-[360px] w-full" />
                   ) : (
@@ -216,7 +222,7 @@ export default function Trimmer() {
                 />
               )}
               {probe && (
-                <details className="rounded-lg border border-line bg-panel px-3 py-2 text-[11.5px] text-subtle">
+                <details className="rounded-lg border border-line bg-card px-3 py-2 text-small text-subtle">
                   <summary className="cursor-default text-muted">Streams</summary>
                   <div className="selectable mt-2 flex flex-col gap-1 font-mono">
                     {probe.summary.map((l, i) => (
@@ -227,55 +233,65 @@ export default function Trimmer() {
                   </div>
                 </details>
               )}
-              {job && (
-                <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
-                  <div className="flex items-center gap-2">
-                    {job.status === 'running' && <Badge tone="accent">Encoding{job.speed ? ` · ${job.speed}` : ''}</Badge>}
-                    {job.status === 'done' && (
-                      <Badge tone="ok">
-                        <CheckCircle2 className="size-3" /> Done
-                      </Badge>
-                    )}
-                    {job.status === 'error' && <Badge tone="err">Failed</Badge>}
-                    {job.status === 'cancelled' && <Badge>Cancelled</Badge>}
-                    <span className="ml-auto font-mono text-[12px]">{Math.round(job.percent ?? 0)}%</span>
+              {job?.status === 'running' && (
+                <div className="flex flex-col gap-2.5 rounded-lg border border-line bg-card px-3.5 py-3">
+                  <div className="flex items-center gap-3 text-body">
+                    <span className="font-medium">Converting</span>
+                    <span className="text-small tabular-nums text-subtle">
+                      {Math.round(job.percent ?? 0)}%{job.speed ? `, ${job.speed} speed` : ''}
+                    </span>
+                    <Button size="sm" variant="danger" className="ml-auto" icon={<Ban className="size-3.5" />} onClick={() => cancelTask(job.id)}>
+                      Cancel
+                    </Button>
                   </div>
-                  {job.status === 'running' && <Progress value={job.percent ?? 0} />}
-                  {job.status === 'done' && probe && (
-                    <StatRow
-                      items={[
-                        { label: 'Before', value: formatBytes(probe.size) },
-                        { label: 'After', value: formatBytes(job.size), tone: 'accent' },
-                        { label: 'Change', value: job.size ? savings(probe.size, job.size) : '—', tone: (job.size ?? 0) <= probe.size ? 'ok' : 'err' },
-                      ]}
-                    />
-                  )}
-                  {job.message && <div className="selectable font-mono text-[11.5px] whitespace-pre-wrap text-err">{job.message}</div>}
-                  <div className="flex gap-2">
-                    {job.status === 'running' && (
-                      <Button size="sm" variant="danger" icon={<Ban className="size-3.5" />} onClick={() => void api.cancelJob(job.id)}>
-                        Cancel
-                      </Button>
-                    )}
-                    {job.status === 'done' && job.output && (
-                      <Button size="sm" icon={<FolderOpen className="size-3.5" />} onClick={() => void revealPath(job.output!)}>
-                        Show file
-                      </Button>
-                    )}
-                    {job.status === 'done' && job.output && (
-                      <Button size="sm" variant="ghost" onClick={() => void revealPath(dirName(job.output!))}>
-                        Open in Folder
-                      </Button>
-                    )}
-                  </div>
+                  <Progress value={job.percent ?? 0} />
                 </div>
+              )}
+              {job?.status === 'error' && (
+                <Notice
+                  title="The file could not be converted"
+                  actions={
+                    <Button size="sm" onClick={() => void run()}>
+                      Try again
+                    </Button>
+                  }
+                >
+                  {job.message}
+                </Notice>
+              )}
+              {job?.status === 'cancelled' && (
+                <Notice tone="info" title="Cancelled">
+                  The unfinished file was deleted.
+                </Notice>
+              )}
+              {job?.status === 'done' && probe && (
+                <Notice
+                  tone="ok"
+                  title="Saved"
+                  actions={
+                    job.output && (
+                      <Button size="sm" icon={<FolderOpen className="size-3.5" />} onClick={() => void revealPath(job.output!).catch((err) => toast.error(errMsg(err)))}>
+                        Show in folder
+                      </Button>
+                    )
+                  }
+                >
+                  <span className="block truncate font-mono">{job.output}</span>
+                  <StatRow
+                    items={[
+                      { label: 'Before', value: formatBytes(probe.size) },
+                      { label: 'After', value: formatBytes(job.size) },
+                      { label: 'Change', value: job.size ? savings(probe.size, job.size) : '—', tone: (job.size ?? 0) <= probe.size ? 'ok' : undefined },
+                    ]}
+                  />
+                </Notice>
               )}
             </>
           )}
         </div>
       </div>
 
-      <aside className="w-full shrink-0 border-t border-line bg-sunken p-4 md:w-[300px] md:overflow-y-auto md:border-t-0 md:border-l md:p-5">
+      <aside className="w-full shrink-0 border-t border-line bg-sidebar p-4 md:w-[300px] md:overflow-y-auto md:border-t-0 md:border-l md:p-5">
         <div className="flex flex-col gap-5">
           <Field label="Mode">
             <Segmented
@@ -304,54 +320,59 @@ export default function Trimmer() {
               {preview && (
                 <div className="flex gap-2">
                   <Button size="sm" className="flex-1" onClick={() => videoRef.current && setStart(toTimestamp(videoRef.current.currentTime, true))}>
-                    Set start = playhead
+                    Start here
                   </Button>
                   <Button size="sm" className="flex-1" onClick={() => videoRef.current && setEnd(toTimestamp(videoRef.current.currentTime, true))}>
-                    Set end
+                    End here
                   </Button>
                 </div>
               )}
-              {rangeError ? (
-                <span className="text-[11.5px] text-err">{rangeError}</span>
-              ) : (
-                s != null && e != null && <span className="text-[11.5px] text-subtle">Clip length {formatDuration(e - s)}</span>
-              )}
+              {rangeError ? <span className="text-small text-err">{rangeError}</span> : s != null && e != null && <span className="text-small text-subtle">Clip length {formatDuration(e - s)}</span>}
               {mode === 'trim' && (
                 <>
                   <Switch checked={reencode} onChange={setReencode} label="Frame-accurate" hint={reencode ? 'Re-encodes (H.264/AAC), slower' : 'Stream copy: instant, cuts on keyframes'} />
-                  {reencode && probe?.hasVideo && <Slider label="Quality (CRF)" min={16} max={34} value={crf} onChange={setCrf} />}
+                  {reencode && probe?.hasVideo && (
+                    <Disclosure label="Advanced options">
+                      <Slider label="Quality (CRF, lower is better)" min={16} max={34} value={crf} onChange={setCrf} />
+                    </Disclosure>
+                  )}
                 </>
               )}
               {mode === 'gif' && (
                 <>
                   <Field label="Width">
-                    <Segmented full size="sm" value={gifWidth} onChange={setGifWidth} options={[{ value: '320', label: '320px' }, { value: '480', label: '480px' }, { value: '640', label: '640px' }]} />
+                    <Segmented
+                      full
+                      size="sm"
+                      value={gifWidth}
+                      onChange={setGifWidth}
+                      options={[
+                        { value: '320', label: '320px' },
+                        { value: '480', label: '480px' },
+                        { value: '640', label: '640px' },
+                      ]}
+                    />
                   </Field>
                   <Field label="Frame rate">
-                    <Segmented full size="sm" value={gifFps} onChange={setGifFps} options={[{ value: '10', label: '10 fps' }, { value: '15', label: '15 fps' }, { value: '24', label: '24 fps' }]} />
+                    <Segmented
+                      full
+                      size="sm"
+                      value={gifFps}
+                      onChange={setGifFps}
+                      options={[
+                        { value: '10', label: '10 fps' },
+                        { value: '15', label: '15 fps' },
+                        { value: '24', label: '24 fps' },
+                      ]}
+                    />
                   </Field>
-                  <p className="-mt-2 text-[11px] text-subtle">Keep GIFs short (under ~10 s): they grow fast.</p>
+                  <p className="-mt-2 text-caption text-subtle">Keep GIFs short (under ~10 s): they grow fast.</p>
                 </>
               )}
-              {mode === 'mp3' && <p className="text-[11.5px] text-subtle">Extracts the audio track as MP3 at 320 kbps.</p>}
+              {mode === 'mp3' && <p className="text-small text-subtle">Extracts the audio track as MP3 at 320 kbps.</p>}
             </>
           ) : (
             <>
-              <Slider label="Quality (CRF)" min={16} max={34} value={crf} onChange={setCrf} format={(v) => `${v}${v === 24 ? ' · default' : ''}`} />
-              <p className="-mt-3 text-[11px] text-subtle">Lower = better quality, bigger file. 24 is a great default for screen recordings.</p>
-              <Field label="Speed">
-                <Segmented
-                  full
-                  size="sm"
-                  value={preset}
-                  onChange={setPreset}
-                  options={[
-                    { value: 'veryfast', label: 'Fast' },
-                    { value: 'medium', label: 'Balanced' },
-                    { value: 'slow', label: 'Smallest' },
-                  ]}
-                />
-              </Field>
               <Field label="Max resolution">
                 <Segmented
                   full
@@ -366,26 +387,25 @@ export default function Trimmer() {
                   ]}
                 />
               </Field>
+              <Disclosure label="Advanced options">
+                <Slider label="Quality (CRF, lower is better)" min={16} max={34} value={crf} onChange={setCrf} />
+                <Field label="Speed">
+                  <Segmented
+                    full
+                    size="sm"
+                    value={preset}
+                    onChange={setPreset}
+                    options={[
+                      { value: 'veryfast', label: 'Fast' },
+                      { value: 'medium', label: 'Balanced' },
+                      { value: 'slow', label: 'Smallest' },
+                    ]}
+                  />
+                </Field>
+              </Disclosure>
             </>
           )}
-          <Button
-            variant="primary"
-            size="lg"
-            icon={mode === 'trim' ? <Scissors className="size-4" /> : mode === 'gif' ? <ImageIcon className="size-4" /> : mode === 'mp3' ? <Music className="size-4" /> : <Minimize2 className="size-4" />}
-            disabled={!path || !!rangeError || job?.status === 'running' || !has('ffmpeg')}
-            onClick={() => void run()}
-          >
-            {{ trim: 'Trim & save…', compress: 'Compress to MP4…', gif: 'Make GIF…', mp3: 'Extract MP3…' }[mode]}
-          </Button>
-          <p className="font-mono text-[10.5px] leading-relaxed break-all text-subtle">
-            {mode === 'trim'
-              ? `ffmpeg -ss ${start} -i in -t … ${reencode ? `-c:v libx264 -crf ${crf}` : '-c copy'}`
-              : mode === 'gif'
-                ? `ffmpeg -ss ${start} -i in -vf fps=${gifFps},scale=${gifWidth}:-1,palettegen/paletteuse out.gif`
-                : mode === 'mp3'
-                  ? `ffmpeg -ss ${start} -i in -vn -c:a libmp3lame -b:a 320k out.mp3`
-                  : `ffmpeg -i in ${maxH !== '0' ? `-vf scale=-2:${maxH} ` : ''}-c:v libx264 -crf ${crf} -preset ${preset} -c:a aac -b:a 128k`}
-          </p>
+          <div className="flex flex-col md:hidden">{action}</div>
         </div>
       </aside>
     </div>
@@ -412,7 +432,7 @@ export function TrimBar({ duration, start, end, onChange }: { duration: number; 
       <div
         ref={ref}
         data-testid="trim-bar"
-        className="relative h-11 touch-none rounded-lg border border-line bg-panel-2"
+        className="relative h-11 touch-none rounded-lg border border-line bg-raised"
         onPointerDown={(e) => {
           const t = at(e.clientX);
           drag.current = Math.abs(t - start) < Math.abs(t - end) ? 'start' : 'end';
@@ -425,11 +445,11 @@ export function TrimBar({ duration, start, end, onChange }: { duration: number; 
         <div className="absolute inset-y-0 rounded-md border-y-2 border-accent bg-accent/15" style={{ left: `${a}%`, width: `${Math.max(0, b - a)}%` }} />
         {[a, b].map((p, i) => (
           <span key={i} className="absolute inset-y-0 -ml-1.5 flex w-3 items-center justify-center rounded-md bg-accent shadow" style={{ left: `${p}%` }}>
-            <span className="h-4 w-0.5 rounded-full bg-white/80" />
+            <span className="h-4 w-0.5 rounded-full bg-accent-ink/70" />
           </span>
         ))}
       </div>
-      <div className="flex justify-between font-mono text-[11px] text-subtle">
+      <div className="flex justify-between font-mono text-caption text-subtle">
         <span>{formatDuration(start)}</span>
         <span className="text-muted">{formatDuration(Math.max(0, end - start))} selected</span>
         <span>{formatDuration(end)}</span>

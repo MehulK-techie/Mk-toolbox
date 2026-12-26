@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { ClipboardPaste, Crop, Download, Minimize2, RotateCw, Trash2 } from 'lucide-react';
 import { Button, cx, Dropzone, Field, Segmented, useToast } from '../../components/ui';
+import { isCancelled, runTask, saved } from '../../lib/activity';
 import { useInbox, sendFiles } from '../../lib/inbox';
 import { useIntent, useNav } from '../../lib/nav';
 import { readClipboardImage } from '../../lib/clipboardImage';
@@ -176,12 +177,20 @@ export default function CropTool() {
   const save = async () => {
     setBusy(true);
     try {
-      const r = await render();
-      if (!r || !img) return;
-      const p = await saveBytes(`${safeFileName(stripExt(img.file.name))}-${aspect.id === 'free' ? 'crop' : aspect.id.replace(':', 'x')}.${ext}`, r.bytes, [{ name: ext.toUpperCase(), extensions: [ext] }]);
-      if (p) toast.ok(`Saved ${r.w}×${r.h} · ${formatBytes(r.bytes.length)}`, { label: 'Show', run: () => void revealPath(p) });
+      await runTask(
+        { title: `Crop ${img?.file.name ?? 'image'}`, module: 'image', tool: 'crop' },
+        async ({ tick }) => {
+          const r = await render();
+          if (!r || !img) return saved(null);
+          tick(null, 'Choose where to save');
+          const p = await saveBytes(`${safeFileName(stripExt(img.file.name))}-${aspect.id === 'free' ? 'crop' : aspect.id.replace(':', 'x')}.${ext}`, r.bytes, [{ name: ext.toUpperCase(), extensions: [ext] }]);
+          if (p) toast.ok(`Saved ${r.w}×${r.h} · ${formatBytes(r.bytes.length)}`, { label: 'Show', run: () => void revealPath(p) });
+          return saved(p, r.bytes.length);
+        },
+        (r) => r,
+      );
     } catch (e) {
-      toast.error(errMsg(e));
+      if (!isCancelled(e)) toast.error(errMsg(e));
     } finally {
       setBusy(false);
     }
@@ -218,7 +227,7 @@ export default function CropTool() {
         ) : (
           <>
             <div className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted">
+              <span className="min-w-0 flex-1 truncate text-body text-muted">
                 {img.file.name} · {img.w}×{img.h}
               </span>
               <Button size="sm" variant="ghost" icon={<RotateCw className="size-3.5" />} onClick={() => void rotate()}>
@@ -266,7 +275,7 @@ export default function CropTool() {
         )}
       </div>
 
-      <aside className="w-full shrink-0 border-t border-line bg-sunken p-4 md:w-[300px] md:overflow-y-auto md:border-t-0 md:border-l md:p-5">
+      <aside className="w-full shrink-0 border-t border-line bg-sidebar p-4 md:w-[300px] md:overflow-y-auto md:border-t-0 md:border-l md:p-5">
         <div className="flex flex-col gap-5">
           <Field label="Aspect ratio" hint={aspect.hint}>
             <div className="grid grid-cols-3 gap-1.5">
@@ -275,7 +284,7 @@ export default function CropTool() {
                   key={a.id}
                   type="button"
                   onClick={() => setAspect(a)}
-                  className={cx('h-9 rounded-lg border text-[12px] font-medium transition-colors max-md:h-11', aspect.id === a.id ? 'border-accent/60 bg-accent/15 text-fg' : 'border-line bg-panel-2 text-muted hover:text-fg')}
+                  className={cx('h-9 rounded-lg border text-small font-medium transition-colors max-md:h-11', aspect.id === a.id ? 'border-accent/60 bg-accent/15 text-fg' : 'border-line bg-raised text-muted hover:text-fg')}
                 >
                   {a.label}
                 </button>
@@ -286,7 +295,7 @@ export default function CropTool() {
             <Segmented full size="sm" value={format} onChange={setFormat} options={[{ value: 'jpeg', label: 'JPG' }, { value: 'png', label: 'PNG' }, { value: 'webp', label: 'WebP' }]} />
           </Field>
           {box && (
-            <div className="rounded-lg border border-line bg-panel px-3 py-2 font-mono text-[11.5px] text-muted">
+            <div className="rounded-lg border border-line bg-card px-3 py-2 font-mono text-small text-muted">
               Output {aspect.out ? `${aspect.out[0]}×${aspect.out[1]}` : `${Math.round(box.w)}×${Math.round(box.h)}`} px
             </div>
           )}

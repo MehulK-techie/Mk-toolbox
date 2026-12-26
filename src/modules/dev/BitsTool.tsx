@@ -125,7 +125,7 @@ function BaseView({ w }: { w: number }) {
     <div className="mx-auto flex max-w-4xl flex-col gap-5">
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Value" className="min-w-[220px] flex-1" hint="Prefixes 0x / 0b / 0o work in Auto">
-          <input className={cx('input h-10 font-mono text-[15px]', parsed.err && 'border-err/60')} value={raw} onChange={(e) => setRaw(e.target.value)} spellCheck={false} />
+          <input className={cx('input h-10 font-mono text-lead', parsed.err && 'border-err/60')} value={raw} onChange={(e) => setRaw(e.target.value)} spellCheck={false} />
         </Field>
         <Field label="Input base">
           <Segmented
@@ -141,16 +141,16 @@ function BaseView({ w }: { w: number }) {
           />
         </Field>
       </div>
-      {parsed.err && <div className="text-[12px] text-err">{parsed.err}</div>}
+      {parsed.err && <div className="text-small text-err">{parsed.err}</div>}
       {parsed.v != null && !inRange(parsed.v, w) && <Badge tone="warn">Does not fit in {w} bits: shown truncated to the low {w} bits</Badge>}
 
       {u != null && (
         <>
           <div className="grid gap-px overflow-hidden rounded-xl border border-line bg-line">
             {rows.map((r) => (
-              <div key={r.label} className="flex items-center gap-3 bg-panel px-4 py-2.5">
-                <span className="w-56 shrink-0 text-[12px] text-muted">{r.label}</span>
-                <code className="selectable min-w-0 flex-1 font-mono text-[13.5px] break-all text-fg">
+              <div key={r.label} className="flex items-center gap-3 bg-card px-4 py-2.5">
+                <span className="w-56 shrink-0 text-small text-muted">{r.label}</span>
+                <code className="selectable min-w-0 flex-1 font-mono text-body break-all text-fg">
                   <span className="text-subtle">{r.prefix}</span>
                   {r.value}
                 </code>
@@ -184,11 +184,11 @@ function BitGrid({ u, w, onToggle }: { u: bigint; w: number; onToggle: (bit: num
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
         <span className="label">Bits · click to flip</span>
-        <span className="text-[11px] text-subtle">MSB (bit {w - 1}) … LSB (bit 0)</span>
+        <span className="text-caption text-subtle">MSB (bit {w - 1}) … LSB (bit 0)</span>
       </div>
       <div className="flex flex-wrap gap-2">
         {bytes.map((byte, bi) => (
-          <div key={bi} className="flex gap-0.5 rounded-lg border border-line bg-panel p-1">
+          <div key={bi} className="flex gap-0.5 rounded-lg border border-line bg-card p-1">
             {byte.map((b, i) => {
               const idx = w - 1 - (bi * 8 + i);
               return (
@@ -203,8 +203,8 @@ function BitGrid({ u, w, onToggle }: { u: bigint; w: number; onToggle: (bit: num
                     idx === w - 1 && 'ring-1 ring-coral/40',
                   )}
                 >
-                  <span className="text-[13px] leading-none">{b}</span>
-                  <span className="mt-0.5 text-[8px] leading-none opacity-60">{idx}</span>
+                  <span className="text-body leading-none">{b}</span>
+                  <span className="mt-0.5 text-caption leading-none opacity-60">{idx}</span>
                 </button>
               );
             })}
@@ -217,13 +217,13 @@ function BitGrid({ u, w, onToggle }: { u: bigint; w: number; onToggle: (bit: num
 
 function Explain({ title, value, w, note }: { title: string; value: bigint; w: number; note: string }) {
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl border border-line bg-panel p-4">
-      <span className="text-[12.5px] font-medium">{title}</span>
-      <code className="selectable font-mono text-[12.5px] break-all text-fg">{group(bin(value, w), 4)}</code>
-      <span className="font-mono text-[11.5px] text-muted">
+    <div className="flex flex-col gap-1.5 rounded-xl border border-line bg-card p-4">
+      <span className="text-body font-medium">{title}</span>
+      <code className="selectable font-mono text-body break-all text-fg">{group(bin(value, w), 4)}</code>
+      <span className="font-mono text-small text-muted">
         = 0x{value.toString(16).toUpperCase()} = {toSigned(value, w).toString()} (signed)
       </span>
-      <span className="text-[11px] text-subtle">{note}</span>
+      <span className="text-caption text-subtle">{note}</span>
     </div>
   );
 }
@@ -302,13 +302,13 @@ function OpsView({ w }: { w: number }) {
     <div className="mx-auto flex max-w-4xl flex-col gap-5">
       <div className="grid gap-3 md:grid-cols-2">
         <Field label="A">
-          <input className="input h-10 font-mono text-[14px]" value={a} onChange={(e) => setA(e.target.value)} spellCheck={false} />
+          <input className="input h-10 font-mono text-lead" value={a} onChange={(e) => setA(e.target.value)} spellCheck={false} />
         </Field>
         {shift ? (
           <Slider label="Shift by" min={0} max={w} value={n} onChange={setN} format={(v) => `${v} bit${v === 1 ? '' : 's'}`} />
         ) : (
           <Field label="B">
-            <input className="input h-10 font-mono text-[14px] disabled:opacity-40" value={b} disabled={op === 'not'} onChange={(e) => setB(e.target.value)} spellCheck={false} />
+            <input className="input h-10 font-mono text-lead disabled:opacity-40" value={b} disabled={op === 'not'} onChange={(e) => setB(e.target.value)} spellCheck={false} />
           </Field>
         )}
       </div>
@@ -319,8 +319,8 @@ function OpsView({ w }: { w: number }) {
             type="button"
             onClick={() => setOp(o.value)}
             className={cx(
-              'h-8 min-w-12 rounded-lg border px-2.5 font-mono text-[12.5px] transition-[background-color,border-color,transform] duration-150 active:scale-95',
-              op === o.value ? 'border-accent/60 bg-accent/15 text-fg' : 'border-line bg-panel-2 text-muted hover:border-line-strong hover:text-fg',
+              'h-8 min-w-12 rounded-lg border px-2.5 font-mono text-body transition-[background-color,border-color,transform] duration-150 active:scale-95',
+              op === o.value ? 'border-accent/60 bg-accent/15 text-fg' : 'border-line bg-raised text-muted hover:border-line-strong hover:text-fg',
             )}
           >
             {o.label}
@@ -328,12 +328,12 @@ function OpsView({ w }: { w: number }) {
         ))}
       </div>
       {res.err ? (
-        <div className="text-[12px] text-err">{res.err}</div>
+        <div className="text-small text-err">{res.err}</div>
       ) : (
-        <div className="flex flex-col gap-1 overflow-x-auto rounded-xl border border-line bg-panel p-4">
+        <div className="flex flex-col gap-1 overflow-x-auto rounded-xl border border-line bg-card p-4">
           <BitRow label="A" u={res.A} w={w} marks={marks('A')} />
           {!shift && op !== 'not' && <BitRow label="B" u={res.B} w={w} />}
-          <div className="my-1 flex items-center gap-2 font-mono text-[11px] text-subtle">
+          <div className="my-1 flex items-center gap-2 font-mono text-caption text-subtle">
             <ArrowLeftRight className="size-3" />
             {op === 'not' ? '~A' : shift ? `A ${OPS.find((o) => o.value === op)!.sym} ${n}` : `A ${OPS.find((o) => o.value === op)!.sym} B`}
             {op === 'sar' && ' (arithmetic: sign bit copied in)'}
@@ -341,7 +341,7 @@ function OpsView({ w }: { w: number }) {
             {(op === 'rol' || op === 'ror') && ' (bits wrap around)'}
           </div>
           <BitRow label="=" u={res.R} w={w} marks={marks('R')} strong />
-          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 font-mono text-[12px] text-muted">
+          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 font-mono text-small text-muted">
             <span>
               hex <span className="text-fg">0x{res.R.toString(16).toUpperCase()}</span>
             </span>
@@ -356,7 +356,7 @@ function OpsView({ w }: { w: number }) {
             </span>
           </div>
           {shift && (op === 'shl' || op === 'sar' || op === 'shr') && (
-            <div className="mt-2 flex gap-4 text-[11px] text-subtle">
+            <div className="mt-2 flex gap-4 text-caption text-subtle">
               <span className="flex items-center gap-1.5">
                 <span className="size-2.5 rounded-sm bg-err/40" /> shifted out
               </span>
@@ -375,8 +375,8 @@ function BitRow({ label, u, w, marks, strong }: { label: string; u: bigint; w: n
   const bits = bin(u, w).split('');
   return (
     <div className="flex items-center gap-3">
-      <span className="w-5 shrink-0 text-right font-mono text-[12px] text-subtle">{label}</span>
-      <div className="flex gap-[3px] font-mono text-[13px]">
+      <span className="w-5 shrink-0 text-right font-mono text-small text-subtle">{label}</span>
+      <div className="flex gap-[3px] font-mono text-body">
         {bits.map((b, i) => (
           <span
             key={i}
@@ -435,8 +435,8 @@ function AsciiView() {
       <div className="flex min-w-0 flex-col gap-3">
         <input className="input" placeholder="Filter: 65, 0x41, A, LF…" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="max-h-[560px] overflow-y-auto rounded-xl border border-line">
-          <table className="w-full font-mono text-[12px]">
-            <thead className="sticky top-0 bg-panel-2 text-[10.5px] text-subtle uppercase">
+          <table className="w-full font-mono text-small">
+            <thead className="sticky top-0 bg-raised text-caption text-subtle uppercase">
               <tr>
                 {['Dec', 'Hex', 'Oct', 'Bin', 'Char'].map((h) => (
                   <th key={h} className="px-3 py-2 text-left font-medium">
@@ -452,7 +452,7 @@ function AsciiView() {
                   <td className="px-3 py-1 text-muted">{c.toString(16).toUpperCase().padStart(2, '0')}</td>
                   <td className="px-3 py-1 text-muted">{c.toString(8).padStart(3, '0')}</td>
                   <td className="px-3 py-1 text-muted">{c.toString(2).padStart(8, '0')}</td>
-                  <td className={cx('px-3 py-1', c < 33 || c === 127 ? 'text-coral' : 'text-accent')}>{charName(c)}</td>
+                  <td className={cx('px-3 py-1', c < 33 || c === 127 ? 'text-warn' : 'text-accent')}>{charName(c)}</td>
                 </tr>
               ))}
             </tbody>
@@ -464,8 +464,8 @@ function AsciiView() {
           <input className="input font-mono" value={text} onChange={(e) => setText(e.target.value)} />
         </Field>
         <div className="overflow-x-auto rounded-xl border border-line">
-          <table className="w-full font-mono text-[12px]">
-            <thead className="bg-panel-2 text-[10.5px] text-subtle uppercase">
+          <table className="w-full font-mono text-small">
+            <thead className="bg-raised text-caption text-subtle uppercase">
               <tr>
                 {['Char', 'Code point', 'Dec', 'UTF-8 bytes', 'UTF-16'].map((h) => (
                   <th key={h} className="px-3 py-2 text-left font-medium whitespace-nowrap">
@@ -479,7 +479,7 @@ function AsciiView() {
                 const cp = ch.codePointAt(0)!;
                 return (
                   <tr key={i} className="border-t border-line">
-                    <td className="px-3 py-1 text-[14px] text-accent">{ch === ' ' ? '␠' : ch}</td>
+                    <td className="px-3 py-1 text-lead text-accent">{ch === ' ' ? '␠' : ch}</td>
                     <td className="px-3 py-1 text-fg">U+{cp.toString(16).toUpperCase().padStart(4, '0')}</td>
                     <td className="px-3 py-1 text-muted">{cp}</td>
                     <td className="px-3 py-1 text-muted">{utf8Hex(ch)}</td>
@@ -496,12 +496,12 @@ function AsciiView() {
           <input className="input font-mono" value={codes} onChange={(e) => setCodes(e.target.value)} />
         </Field>
         {typeof decoded === 'string' ? (
-          <div className="flex items-center gap-3 rounded-xl border border-line bg-panel px-4 py-3">
-            <span className="selectable min-w-0 flex-1 text-[18px] break-all">{decoded || <span className="text-subtle">—</span>}</span>
+          <div className="flex items-center gap-3 rounded-xl border border-line bg-card px-4 py-3">
+            <span className="selectable min-w-0 flex-1 text-heading break-all">{decoded || <span className="text-subtle">—</span>}</span>
             <CopyButton text={decoded} />
           </div>
         ) : (
-          <div className="text-[12px] text-err">{decoded.err}</div>
+          <div className="text-small text-err">{decoded.err}</div>
         )}
       </div>
     </div>
@@ -544,22 +544,22 @@ function TimeView() {
           ['Now (milliseconds)', String(now)],
           ['Now (ISO 8601, UTC)', new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z')],
         ].map(([k, v]) => (
-          <div key={k} className="flex items-center gap-2 bg-panel px-4 py-3">
+          <div key={k} className="flex items-center gap-2 bg-card px-4 py-3">
             <div className="min-w-0 flex-1">
-              <div className="text-[10.5px] font-medium tracking-wider text-subtle uppercase">{k}</div>
-              <div className="selectable truncate font-mono text-[14px] text-fg tabular-nums">{v}</div>
+              <div className="text-caption font-medium tracking-wider text-subtle uppercase">{k}</div>
+              <div className="selectable truncate font-mono text-lead text-fg tabular-nums">{v}</div>
             </div>
             <CopyButton text={v} label="" />
           </div>
         ))}
       </div>
 
-      <section className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-5">
+      <section className="flex flex-col gap-3 rounded-xl border border-line bg-card p-5">
         <Field label="Timestamp → date" hint="Seconds, ms, µs or ns: detected from the length">
-          <input className="input h-10 font-mono text-[14px]" value={ts} onChange={(e) => setTs(e.target.value)} />
+          <input className="input h-10 font-mono text-lead" value={ts} onChange={(e) => setTs(e.target.value)} />
         </Field>
         {parsed ? (
-          <div className="grid gap-2 font-mono text-[12.5px] sm:grid-cols-2">
+          <div className="grid gap-2 font-mono text-body sm:grid-cols-2">
             <Kv k="Read as" v={parsed.unit} />
             <Kv k="Relative" v={relative(parsed.d.getTime() - now)} />
             <Kv k="UTC" v={parsed.d.toUTCString()} />
@@ -568,11 +568,11 @@ function TimeView() {
             <Kv k="RFC 2822-ish" v={parsed.d.toString()} />
           </div>
         ) : (
-          <span className="text-[12px] text-err">Enter a whole number of seconds or milliseconds since 1970-01-01 UTC.</span>
+          <span className="text-small text-err">Enter a whole number of seconds or milliseconds since 1970-01-01 UTC.</span>
         )}
       </section>
 
-      <section className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-5">
+      <section className="flex flex-col gap-3 rounded-xl border border-line bg-card p-5">
         <div className="flex flex-wrap items-end gap-4">
           <Field label="Date → timestamp" className="min-w-[240px] flex-1">
             <input type="datetime-local" step={1} className="input h-10 font-mono" value={dt} onChange={(e) => setDt(e.target.value)} />
@@ -580,7 +580,7 @@ function TimeView() {
           <Switch checked={utc} onChange={setUtc} label="Interpret as UTC" hint={utc ? 'UTC' : `Local (${Intl.DateTimeFormat().resolvedOptions().timeZone})`} />
         </div>
         {fromDt && (
-          <div className="grid gap-2 font-mono text-[12.5px] sm:grid-cols-2">
+          <div className="grid gap-2 font-mono text-body sm:grid-cols-2">
             <Kv k="Seconds" v={String(Math.floor(fromDt.getTime() / 1000))} copy />
             <Kv k="Milliseconds" v={String(fromDt.getTime())} copy />
           </div>
@@ -592,8 +592,8 @@ function TimeView() {
 
 function Kv({ k, v, copy }: { k: string; v: string; copy?: boolean }) {
   return (
-    <div className="flex items-center gap-3 rounded-lg bg-panel-2 px-3 py-2">
-      <span className="w-24 shrink-0 font-sans text-[11.5px] text-subtle">{k}</span>
+    <div className="flex items-center gap-3 rounded-lg bg-raised px-3 py-2">
+      <span className="w-24 shrink-0 font-sans text-small text-subtle">{k}</span>
       <span className="selectable min-w-0 flex-1 truncate text-fg">{v}</span>
       {copy && <CopyButton text={v} label="" />}
     </div>

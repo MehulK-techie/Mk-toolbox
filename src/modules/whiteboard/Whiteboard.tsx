@@ -3,11 +3,13 @@ import { Excalidraw, exportToBlob, exportToSvg, MainMenu, serializeAsJSON } from
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from '@excalidraw/excalidraw/types';
 import '@excalidraw/excalidraw/index.css';
 import { CheckCircle2, FileImage, FileCode2, FolderOpen, Loader2 } from 'lucide-react';
-import { Button, IconButton, Spinner, ToolHeader, useToast } from '../../components/ui';
+import { Button, IconButton, Notice, Spinner, ToolHeader, useToast } from '../../components/ui';
 import { useNav } from '../../lib/nav';
 import { useResolvedTheme } from '../../lib/theme';
 import { api, isTauri, revealPath, saveBytes } from '../../lib/tauri';
 import { errMsg } from '../../lib/format';
+import { loadText } from '../../lib/store';
+import { z } from '../../lib/schema';
 
 // Hand-drawn fonts are copied into public/excalidraw by scripts/copy-assets.mjs
 // so the board renders identically offline (the default is a CDN).
@@ -29,12 +31,28 @@ const LOCAL_KEY = 'mk.canvas';
 
 type Elements = Parameters<typeof serializeAsJSON>[0];
 
-async function loadScene(): Promise<ExcalidrawInitialDataState | null> {
-  const raw = isTauri ? await api.storeRead(FILE) : localStorage.getItem(LOCAL_KEY);
+const sceneShape = z.object({ elements: z.array(z.looseObject({ id: z.string(), type: z.string() })) });
+function parseScene(raw: string): ExcalidrawInitialDataState | null {
+  try {
+    const data: unknown = JSON.parse(raw);
+    return z.safeParse(sceneShape, data).success ? (data as ExcalidrawInitialDataState) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The saved drawing. Throws if it can't be read, in which case nothing may be saved over it. */
+async function loadScene(): Promise<{ scene: ExcalidrawInitialDataState; damaged?: string }> {
   // The dark theme renders the canvas through an invert filter: white shows as near-black.
-  if (!raw) return { appState: { viewBackgroundColor: '#ffffff' } };
-  const data = JSON.parse(raw) as ExcalidrawInitialDataState;
-  return { ...data, scrollToContent: true };
+  const blank = { appState: { viewBackgroundColor: '#ffffff' } };
+  if (!isTauri) {
+    const raw = localStorage.getItem(LOCAL_KEY);
+    const data = raw ? parseScene(raw) : null;
+    return { scene: data ? { ...data, scrollToContent: true } : blank };
+  }
+  const { raw, damaged } = await loadText(FILE, (t) => parseScene(t) !== null);
+  const data = raw ? parseScene(raw) : null;
+  return { scene: data ? { ...data, scrollToContent: true } : blank, damaged };
 }
 
 export default function Whiteboard() {
@@ -44,13 +62,32 @@ export default function Whiteboard() {
   const [excal, setExcal] = useState<ExcalidrawImperativeAPI | null>(null);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [path, setPath] = useState('~/.mk-toolbox/canvas.excalidraw');
-  const [initial] = useState(() => loadScene().catch(() => null));
+  const [initial, setInitial] = useState<ExcalidrawInitialDataState | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setLoadError(null);
+    loadScene().then(
+      ({ scene, damaged }) => {
+        if (!live) return;
+        setInitial(scene);
+        if (damaged) toast.info(`The saved drawing was damaged, so the board starts empty. The old file is kept at ${damaged}`);
+      },
+      (e) => live && setLoadError(errMsg(e)),
+    );
+    return () => void (live = false);
+  }, [attempt, toast]);
   const timer = useRef<number | undefined>(undefined);
   const lastSaved = useRef<string>('');
   const pending = useRef<{ elements: Elements; appState: AppState; files: BinaryFiles } | null>(null);
 
   useEffect(() => {
-    if (isTauri) void api.storePath(FILE).then(setPath).catch(() => {});
+    if (isTauri)
+      void api
+        .storePath(FILE)
+        .then(setPath)
+        .catch(() => {});
   }, []);
 
   const flush = useCallback(async () => {
@@ -124,7 +161,7 @@ export default function Whiteboard() {
       <ToolHeader
         title="Whiteboard"
         description={
-          <span className="font-mono text-[11.5px]">
+          <span className="font-mono text-small">
             {path}
             {isTauri && (
               <IconButton label="Show file" className="ml-1 inline-flex size-5 align-middle" onClick={() => void revealPath(path)}>
@@ -135,7 +172,7 @@ export default function Whiteboard() {
         }
         actions={
           <>
-            <span className="flex items-center gap-1.5 text-[11.5px] text-subtle">
+            <span className="flex items-center gap-1.5 text-small text-subtle">
               {status === 'saving' && <Loader2 className="size-3 animate-spin" />}
               {status === 'saved' && <CheckCircle2 className="size-3 text-ok" />}
               {status === 'saving' ? 'Saving…' : status === 'error' ? <span className="text-err">Not saved</span> : status === 'saved' ? 'Saved' : 'Autosaves as you draw'}
@@ -149,34 +186,50 @@ export default function Whiteboard() {
           </>
         }
       />
-      <div ref={box} className="relative min-h-0 flex-1 [&_.excalidraw]:[--color-primary:#818cf8] [&_.excalidraw.theme--dark]:[--color-primary:#818cf8]">
-        {!excal && (
+      <div ref={box} className="relative min-h-0 flex-1 [&_.excalidraw]:[--color-primary:var(--color-accent)] [&_.excalidraw.theme--dark]:[--color-primary:var(--color-accent)]">
+        {loadError && (
+          <div className="p-6">
+            <Notice
+              title="Your drawing could not be opened"
+              actions={
+                <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+                  Try again
+                </Button>
+              }
+            >
+              {loadError}. The board stays closed so the saved file is not overwritten.
+            </Notice>
+          </div>
+        )}
+        {!excal && !loadError && (
           <div className="absolute inset-0 z-10 flex items-center justify-center">
             <Spinner />
           </div>
         )}
-        <Excalidraw
-          excalidrawAPI={setExcal}
-          initialData={initial}
-          theme={theme}
-          name="MK Toolbox whiteboard"
-          UIOptions={{ canvasActions: { toggleTheme: false, loadScene: true, saveToActiveFile: false, export: { saveFileToDisk: true } } }}
-          onChange={(elements, appState, files) => {
-            pending.current = { elements, appState, files };
-            window.clearTimeout(timer.current);
-            timer.current = window.setTimeout(() => void flush(), 900);
-          }}
-        >
-          <MainMenu>
-            <MainMenu.DefaultItems.LoadScene />
-            <MainMenu.DefaultItems.SaveAsImage />
-            <MainMenu.DefaultItems.Export />
-            <MainMenu.DefaultItems.ClearCanvas />
-            <MainMenu.Separator />
-            <MainMenu.DefaultItems.ChangeCanvasBackground />
-            <MainMenu.DefaultItems.Help />
-          </MainMenu>
-        </Excalidraw>
+        {initial && (
+          <Excalidraw
+            excalidrawAPI={setExcal}
+            initialData={initial}
+            theme={theme}
+            name="MK Toolbox whiteboard"
+            UIOptions={{ canvasActions: { toggleTheme: false, loadScene: true, saveToActiveFile: false, export: { saveFileToDisk: true } } }}
+            onChange={(elements, appState, files) => {
+              pending.current = { elements, appState, files };
+              window.clearTimeout(timer.current);
+              timer.current = window.setTimeout(() => void flush(), 900);
+            }}
+          >
+            <MainMenu>
+              <MainMenu.DefaultItems.LoadScene />
+              <MainMenu.DefaultItems.SaveAsImage />
+              <MainMenu.DefaultItems.Export />
+              <MainMenu.DefaultItems.ClearCanvas />
+              <MainMenu.Separator />
+              <MainMenu.DefaultItems.ChangeCanvasBackground />
+              <MainMenu.DefaultItems.Help />
+            </MainMenu>
+          </Excalidraw>
+        )}
       </div>
     </>
   );

@@ -181,15 +181,11 @@ export default function QrDesigner() {
 
   const preview = (
     <div className="card flex flex-col gap-3 p-3 md:p-4" data-testid="qr-preview">
-      <div className={cx('relative flex aspect-square items-center justify-center overflow-hidden rounded-xl p-3', design.transparent ? 'checker' : 'bg-panel-2')}>
+      <div className={cx('relative flex aspect-square items-center justify-center overflow-hidden rounded-xl p-3', design.transparent ? 'checker' : 'bg-raised')}>
         {result ? (
-          <div
-            key={result.svg.length}
-            className="animate-fade-in flex h-full w-full items-center justify-center [&>svg]:h-auto [&>svg]:max-h-full [&>svg]:w-auto [&>svg]:max-w-full"
-            dangerouslySetInnerHTML={{ __html: result.svg }}
-          />
+          <img key={result.svg.length} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(result.svg)}`} alt="QR code preview" className="animate-fade-in h-full w-full object-contain" />
         ) : (
-          <span className="px-6 text-center text-[12.5px] text-subtle">{rendered.error ?? 'Fill in the details to generate your code'}</span>
+          <span className="px-6 text-center text-body text-subtle">{rendered.error ?? 'Fill in the details to generate your code'}</span>
         )}
       </div>
       {/* Scanability */}
@@ -197,7 +193,7 @@ export default function QrDesigner() {
         data-testid="qr-scanability"
         data-level={scan.level}
         className={cx(
-          'flex items-start gap-2.5 rounded-lg border px-3 py-2 text-[12px]',
+          'flex items-start gap-2.5 rounded-lg border px-3 py-2 text-small',
           scan.level === 'good' ? 'border-ok/25 bg-ok/[0.07]' : scan.level === 'fair' ? 'border-warn/30 bg-warn/[0.08]' : 'border-err/30 bg-err/[0.08]',
         )}
       >
@@ -205,12 +201,12 @@ export default function QrDesigner() {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 font-medium">
             <span className={scan.level === 'good' ? 'text-ok' : scan.level === 'fair' ? 'text-warn' : 'text-err'}>{scan.level === 'good' ? 'Great contrast' : scan.level === 'fair' ? 'Fair contrast' : 'Low contrast'}</span>
-            <span className="font-mono text-[11px] text-subtle">{scan.ratio.toFixed(1)}:1</span>
+            <span className="font-mono text-caption text-subtle">{scan.ratio.toFixed(1)}:1</span>
           </div>
           <div className="text-subtle">{scan.message}</div>
         </div>
       </div>
-      <div className="flex items-center gap-2 px-0.5 text-[11.5px]" data-testid="qr-verify" data-state={verify}>
+      <div className="flex items-center gap-2 px-0.5 text-small" data-testid="qr-verify" data-state={verify}>
         {verify === 'checking' && <Loader2 className="size-3.5 animate-spin text-subtle" />}
         {verify === 'ok' && <CheckCircle2 className="size-3.5 text-ok" />}
         {verify === 'fail' && <XCircle className="size-3.5 text-warn" />}
@@ -275,7 +271,7 @@ export default function QrDesigner() {
               <div className="flex items-end pb-1">
                 <Switch checked={f.hidden === '1'} onChange={(v) => setF((o) => ({ ...o, hidden: v ? '1' : '' }))} label="Hidden network" />
               </div>
-              <p className="text-[11.5px] text-subtle sm:col-span-2">Phones join automatically when they scan it (Android and iOS camera apps).</p>
+              <p className="text-small text-subtle sm:col-span-2">Phones join automatically when they scan it (Android and iOS camera apps).</p>
             </div>
           )}
           {kind === 'vcard' && (
@@ -317,12 +313,12 @@ export default function QrDesigner() {
               <Field label="Note">
                 <input className="input" value={f.note ?? ''} onChange={set('note')} maxLength={50} />
               </Field>
-              {f.vpa && !/^[\w.-]{2,}@[a-z][\w]{1,}$/i.test(f.vpa.trim()) && <div className="text-[11.5px] text-warn sm:col-span-2">That doesn't look like a UPI ID (format: name@bank).</div>}
+              {f.vpa && !/^[\w.-]{2,}@[a-z][\w]{1,}$/i.test(f.vpa.trim()) && <div className="text-small text-warn sm:col-span-2">That doesn't look like a UPI ID (format: name@bank).</div>}
             </div>
           )}
           {payload && (
             <div className="flex items-center gap-2">
-              <code className="selectable min-w-0 flex-1 truncate rounded-lg border border-line bg-panel-2 px-2.5 py-1.5 font-mono text-[11.5px] text-muted">{payload.replace(/\n/g, ' ⏎ ')}</code>
+              <code className="selectable min-w-0 flex-1 truncate rounded-lg border border-line bg-raised px-2.5 py-1.5 font-mono text-small text-muted">{payload.replace(/\n/g, ' ⏎ ')}</code>
               <CopyButton text={payload} />
             </div>
           )}
@@ -340,7 +336,7 @@ export default function QrDesigner() {
                     type="button"
                     data-testid={`qr-preset-${p.id}`}
                     onClick={() => patch(p.design)}
-                    className="group flex w-[104px] shrink-0 flex-col items-center gap-1.5 rounded-xl border border-line bg-panel-2 p-2 text-[11px] text-muted transition-colors hover:border-line-strong hover:text-fg"
+                    className="group flex w-[104px] shrink-0 flex-col items-center gap-1.5 rounded-xl border border-line bg-raised p-2 text-caption text-muted transition-colors hover:border-line-strong hover:text-fg"
                   >
                     <span
                       className="flex size-11 items-center justify-center rounded-lg border border-line"
@@ -402,7 +398,7 @@ export default function QrDesigner() {
                   const file = Array.from(e.dataTransfer.files).find((x) => x.type.startsWith('image/') || /\.svg$/i.test(x.name));
                   if (file) void fileToLogo(file).then(setLogo);
                 }}
-                className="flex min-h-20 flex-1 items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong bg-panel-2/60 px-4 text-[12.5px] text-muted hover:border-accent/50 hover:text-fg"
+                className="flex min-h-20 flex-1 items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong bg-raised/60 px-4 text-body text-muted hover:border-accent/50 hover:text-fg"
               >
                 <ImagePlus className="size-4" /> Drop PNG / SVG / JPG or browse
               </button>
@@ -414,7 +410,7 @@ export default function QrDesigner() {
             <div className="flex flex-col gap-3">
               <div className="flex items-center gap-3">
                 <img src={logo.href} alt="" className="size-12 rounded-lg border border-line bg-white object-contain p-1" />
-                <p className="text-[11.5px] text-subtle">Error correction is locked to H (30%) so the code still scans with the logo in place.</p>
+                <p className="text-small text-subtle">Error correction is locked to H (30%) so the code still scans with the logo in place.</p>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Slider label="Logo size" min={12} max={30} value={Math.round(logo.scale * 100)} onChange={(v) => setLogo({ ...logo, scale: v / 100 })} format={(v) => `${v}%`} />
@@ -459,7 +455,7 @@ export default function QrDesigner() {
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {LABELS.map((l) => (
-                  <button key={l} type="button" onClick={() => patch({ label: l })} className="touch-exempt h-7 rounded-full border border-line px-2.5 text-[11px] font-medium text-muted hover:text-fg">
+                  <button key={l} type="button" onClick={() => patch({ label: l })} className="touch-exempt h-7 rounded-full border border-line px-2.5 text-caption font-medium text-muted hover:text-fg">
                     {l}
                   </button>
                 ))}
@@ -473,7 +469,7 @@ export default function QrDesigner() {
           )}
         </Card>
       </div>
-      <aside className="hidden w-[360px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-sunken p-5 md:flex lg:w-[400px]">{preview}</aside>
+      <aside className="hidden w-[360px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-sidebar p-5 md:flex lg:w-[400px]">{preview}</aside>
     </div>
   );
 }
@@ -482,7 +478,7 @@ function Card({ title, children, right }: { title: string; children: ReactNode; 
   return (
     <section className="card flex flex-col gap-4 p-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-[13px] font-semibold">{title}</h3>
+        <h3 className="text-body font-semibold">{title}</h3>
         {right}
       </div>
       {children}
@@ -495,10 +491,10 @@ function ColorField({ label, value, onChange, disabled, onReset, compact }: { la
   useEffect(() => setText(value), [value]);
   return (
     <Field label={label} hint={onReset ? <button type="button" className="touch-exempt text-accent" onClick={onReset}>Reset</button> : undefined}>
-      <div className={cx('flex h-8 items-center gap-2 rounded-lg border border-line bg-panel-2 pr-2 pl-1 max-md:h-11', disabled && 'opacity-40', compact && 'w-[120px]')}>
+      <div className={cx('flex h-8 items-center gap-2 rounded-lg border border-line bg-raised pr-2 pl-1 max-md:h-11', disabled && 'opacity-40', compact && 'w-[120px]')}>
         <input type="color" className="swatch size-6 shrink-0" value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'} disabled={disabled} onChange={(e) => onChange(e.target.value)} aria-label={label} />
         <input
-          className="min-w-0 flex-1 bg-transparent font-mono text-[12px] outline-none max-md:text-[16px]"
+          className="min-w-0 flex-1 bg-transparent font-mono text-small outline-none max-md:text-title"
           value={text}
           disabled={disabled}
           spellCheck={false}

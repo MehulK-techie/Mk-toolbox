@@ -8,6 +8,7 @@ import {
   FileQuestion,
   FileText,
   FileVideo,
+  FolderOpen,
   Link2,
   Minimize2,
   Paperclip,
@@ -16,7 +17,7 @@ import {
   Send,
   X,
 } from 'lucide-react';
-import { Button, cx, useToast } from '../../components/ui';
+import { Button, cx, IconButton, useToast } from '../../components/ui';
 import { ingestPaste, SmartClipboardBanner } from '../../components/Clipboard';
 import { readSystemClipboard, recordImage, recordText } from '../../lib/clipboard';
 import { sendFiles } from '../../lib/inbox';
@@ -41,11 +42,11 @@ interface QuickTask {
 }
 
 const TASKS: QuickTask[] = [
-  { id: 'shrink-pdf', title: 'Shrink a PDF under 2 MB', hint: 'For college and government portals', icon: <Minimize2 className="size-5" />, module: 'pdf', tool: 'compress', intent: { preset: 'portal' } },
-  { id: 'save-reel', title: 'Save an Instagram Reel or video clip', hint: 'Paste the link, keep just the part you need', icon: <Clapperboard className="size-5" />, module: 'media', tool: 'download', intent: { clip: '1' } },
-  { id: 'scan-text', title: 'Scan a photo or notes to text', hint: 'Get words you can edit and copy', icon: <ScanText className="size-5" />, module: 'ocr', tool: 'ocr' },
-  { id: 'make-qr', title: 'Make a UPI or Wi-Fi QR code', hint: 'Get paid or share your Wi-Fi password', icon: <QrCode className="size-5" />, module: 'qr', tool: 'make', intent: { mode: 'upi' } },
-  { id: 'localsend', title: 'Send a file to your phone or laptop', hint: 'Over Wi-Fi with LocalSend, no cable', icon: <Send className="size-5" /> },
+  { id: 'shrink-pdf', title: 'Shrink a PDF under 2 MB', hint: 'For college and government portals', icon: <Minimize2 className="size-4" />, module: 'pdf', tool: 'compress', intent: { preset: 'portal' } },
+  { id: 'save-reel', title: 'Save an Instagram Reel or video clip', hint: 'Paste the link, keep just the part you need', icon: <Clapperboard className="size-4" />, module: 'media', tool: 'download', intent: { clip: '1' } },
+  { id: 'scan-text', title: 'Scan a photo or notes to text', hint: 'Get words you can edit and copy', icon: <ScanText className="size-4" />, module: 'ocr', tool: 'ocr' },
+  { id: 'make-qr', title: 'Make a UPI or Wi-Fi QR code', hint: 'Get paid or share your Wi-Fi password', icon: <QrCode className="size-4" />, module: 'qr', tool: 'make', intent: { mode: 'upi' } },
+  { id: 'localsend', title: 'Send a file to your phone or laptop', hint: 'Over Wi-Fi with LocalSend, no cable', icon: <Send className="size-4" /> },
 ];
 
 const KIND_ICON: Record<RecentKind, ReactNode> = {
@@ -134,7 +135,7 @@ export default function Home() {
         if (text && isUrl(text)) recordText(text.trim(), { detect: true });
       }}
     >
-      <div className="mx-auto flex max-w-[960px] flex-col gap-6 px-4 pt-4 pb-10 md:gap-8 md:px-8 md:pt-8">
+      <div className="mx-auto flex max-w-[880px] flex-col gap-6 px-4 pt-4 pb-10 md:px-8 md:pt-8">
         <QuickBar onPick={() => picker.current?.click()} />
         <input
           ref={picker}
@@ -152,24 +153,18 @@ export default function Home() {
         {files && <RoutePanel files={files} onRoute={route} onClear={() => setFiles(null)} />}
 
         <section className="flex flex-col gap-3" aria-labelledby="home-tasks">
-          <h2 id="home-tasks" className="text-[15px] font-semibold tracking-tight">
+          <h2 id="home-tasks" className="text-body font-semibold">
             Quick tasks
           </h2>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-card">
             {TASKS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                data-testid={`task-${t.id}`}
-                onClick={() => void runTask(t)}
-                className="group flex min-h-[64px] items-center gap-3 rounded-xl border border-line bg-panel p-3 text-left shadow-[var(--shadow-card)] transition-[border-color,transform] duration-150 hover:border-line-strong active:scale-[0.99]"
-              >
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-panel-2 text-fg">{t.icon}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13.5px] leading-snug font-medium">{t.title}</span>
-                  <span className="line-clamp-2 block text-[12px] text-subtle">{t.hint}</span>
+              <button key={t.id} type="button" data-testid={`task-${t.id}`} onClick={() => void runTask(t)} className="group flex min-h-11 w-full items-center gap-3 px-3.5 py-2 text-left transition-colors hover:bg-ink/[0.03]">
+                <span className="shrink-0 text-subtle group-hover:text-accent">{t.icon}</span>
+                <span className="min-w-0 flex-1 md:flex md:items-baseline md:gap-3">
+                  <span className="block text-body font-medium">{t.title}</span>
+                  <span className="block truncate text-small text-subtle">{t.hint}</span>
                 </span>
-                <ArrowRight className="size-4 shrink-0 text-subtle transition-transform group-hover:translate-x-0.5" />
+                <ArrowRight className="size-3.5 shrink-0 text-subtle opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
               </button>
             ))}
           </div>
@@ -179,10 +174,10 @@ export default function Home() {
       </div>
 
       {over && (
-        <div className="animate-fade-in pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-bg/80">
-          <div className="rounded-2xl border-2 border-dashed border-accent bg-panel px-8 py-6 text-center">
-            <div className="text-[15px] font-semibold">Drop to open</div>
-            <div className="text-[12.5px] text-subtle">We'll suggest what you can do with it</div>
+        <div className="animate-fade-in pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-canvas/80">
+          <div className="rounded-lg border border-accent bg-card px-8 py-6 text-center">
+            <div className="text-lead font-semibold">Drop to open</div>
+            <div className="text-body text-subtle">We'll suggest what you can do with it</div>
           </div>
         </div>
       )}
@@ -218,7 +213,7 @@ function QuickBar({ onPick }: { onPick: () => void }) {
   };
 
   return (
-    <div data-testid="quick-bar" className="flex flex-col gap-2 rounded-2xl border border-line bg-panel p-2 shadow-[var(--shadow-card)] sm:flex-row sm:items-center">
+    <div data-testid="quick-bar" className="flex flex-col gap-2 rounded-lg border border-line bg-card p-2 sm:flex-row sm:items-center">
       <form
         className="flex min-w-0 flex-1 items-center gap-2 px-2"
         onSubmit={(e) => {
@@ -228,23 +223,23 @@ function QuickBar({ onPick }: { onPick: () => void }) {
       >
         <Link2 className="size-4 shrink-0 text-subtle" />
         <input
-          className="h-11 min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-subtle max-md:text-[16px]"
+          className="h-9 min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-subtle max-md:text-title"
           placeholder={mobile ? 'Paste a link, or choose a file' : 'Drop a file, paste a link, or press ' + shortcut('V')}
           aria-label="Paste a link"
           value={link}
           onChange={(e) => setLink(e.target.value)}
         />
         {link.trim() && (
-          <button type="submit" className="animate-pop-in touch-exempt flex h-8 shrink-0 items-center gap-1 rounded-lg bg-accent px-3 text-[12.5px] font-medium text-accent-ink">
+          <button type="submit" className="touch-exempt flex h-8 shrink-0 items-center gap-1 rounded-lg bg-accent px-3 text-body font-medium text-accent-ink">
             Go <ArrowRight className="size-3.5" />
           </button>
         )}
       </form>
       <div className="grid grid-cols-2 gap-2 sm:flex">
-        <Button size="lg" icon={<Paperclip className="size-4" />} onClick={onPick}>
+        <Button icon={<Paperclip className="size-4" />} onClick={onPick}>
           Choose file
         </Button>
-        <Button size="lg" variant="primary" icon={<ClipboardPaste className="size-4" />} loading={reading} onClick={() => void paste()}>
+        <Button variant="primary" icon={<ClipboardPaste className="size-4" />} loading={reading} onClick={() => void paste()}>
           Paste
         </Button>
       </div>
@@ -260,11 +255,11 @@ function RoutePanel({ files, onRoute, onClear }: { files: File[]; onRoute: (a: R
     return [...m.entries()].sort((x, y) => (x[0] === 'other' ? 1 : y[0] === 'other' ? -1 : y[1].length - x[1].length));
   }, [files]);
   return (
-    <div data-testid="route-panel" className="animate-reveal flex flex-col gap-4 rounded-2xl border border-line bg-panel p-4">
+    <div data-testid="route-panel" className="animate-reveal flex flex-col gap-4 rounded-lg border border-line bg-card p-4">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <div className="text-[14px] font-semibold">What would you like to do?</div>
-          <div className="truncate text-[12px] text-subtle">
+          <div className="text-lead font-semibold">What would you like to do?</div>
+          <div className="truncate text-small text-subtle">
             {files.length === 1 ? files[0].name : `${files.length} files`} · {formatBytes(files.reduce((n, f) => n + f.size, 0))}
           </div>
         </div>
@@ -282,7 +277,7 @@ function RoutePanel({ files, onRoute, onClear }: { files: File[]; onRoute: (a: R
               </div>
             )}
             {acts.length === 0 ? (
-              <div className="flex items-center gap-2 rounded-xl border border-dashed border-line px-3 py-3 text-[12px] text-subtle">
+              <div className="flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-3 text-small text-subtle">
                 <FileQuestion className="size-4" /> None of the tools open {group.length === 1 ? group[0].name : 'these files'}.
               </div>
             ) : (
@@ -298,14 +293,14 @@ function RoutePanel({ files, onRoute, onClear }: { files: File[]; onRoute: (a: R
                       autoFocus={i === 0 && kind === groups[0][0]}
                       onClick={() => onRoute(act, group)}
                       className={cx(
-                        'group flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors disabled:opacity-40',
-                        i === 0 ? 'border-accent/50 bg-accent/[0.06] hover:bg-accent/[0.1]' : 'border-line bg-panel-2 hover:border-line-strong',
+                        'group flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors disabled:opacity-40',
+                        i === 0 ? 'border-accent/50 bg-accent/[0.06] hover:bg-accent/[0.1]' : 'border-line bg-raised hover:border-line-strong',
                       )}
                     >
                       <Icon className={cx('size-4 shrink-0', i === 0 ? 'text-accent' : 'text-muted')} />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium">{act.label}</span>
-                        <span className="block truncate text-[11.5px] text-subtle">{off ? 'Desktop app only' : act.hint}</span>
+                        <span className="block truncate text-body font-medium">{act.label}</span>
+                        <span className="block truncate text-small text-subtle">{off ? 'Desktop app only' : act.hint}</span>
                       </span>
                       <ArrowRight className="size-3.5 shrink-0 text-subtle" />
                     </button>
@@ -341,8 +336,7 @@ function RecentStrip() {
         await api.openPath(r.path!);
         return;
       } catch (e) {
-        toast.error(`Couldn't open it: ${errMsg(e)}. It may have been moved or deleted.`);
-        removeRecent(r.id);
+        toast.error(`${r.title} could not be opened: ${errMsg(e)}`);
         return;
       }
     }
@@ -350,35 +344,32 @@ function RecentStrip() {
   };
   return (
     <section className="flex flex-col gap-3" aria-labelledby="home-recent">
-      <h2 id="home-recent" className="text-[15px] font-semibold tracking-tight">
+      <h2 id="home-recent" className="text-body font-semibold">
         Recent
       </h2>
       {recent.length === 0 ? (
-        <p className="text-[12.5px] text-subtle">PDFs, clips and images you save will show up here so you can open them again.</p>
+        <p className="text-body text-subtle">PDFs, clips and images you save will show up here so you can open them again.</p>
       ) : (
-        <div data-testid="recent-strip" className="no-scrollbar -mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
-          {recent.slice(0, 12).map((r) => {
-            const Icon = moduleById(r.module).icon;
-            return (
-              <div key={r.id} className="group relative flex w-60 shrink-0 snap-start items-center gap-3 rounded-xl border border-line bg-panel p-2.5 pr-2">
-                <button type="button" onClick={() => void open(r)} className="flex min-w-0 flex-1 items-center gap-3 text-left" title={r.path ?? r.title}>
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-panel-2 text-muted">{KIND_ICON[r.kind]}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium">{r.title}</span>
-                    <span className="flex items-center gap-1 text-[11.5px] text-subtle">
-                      <Icon className="size-3" /> {ago(r.at)}
-                    </span>
-                  </span>
-                </button>
-                {isTauri && !isAndroid && r.path && (
-                  <button type="button" onClick={() => void revealPath(r.path!)} className="touch-exempt shrink-0 rounded-md px-1.5 py-1 text-[11.5px] text-subtle hover:bg-ink/[0.06] hover:text-fg">
-                    Show
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        <ul data-testid="recent-strip" className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-card">
+          {recent.slice(0, 8).map((r) => (
+            <li key={r.id} className="group flex items-center gap-1 pr-2 transition-colors hover:bg-ink/[0.03]">
+              <button type="button" onClick={() => void open(r)} className="flex min-h-10 min-w-0 flex-1 items-center gap-3 py-2 pl-3.5 text-left" title={r.path ?? r.title}>
+                <span className="shrink-0 text-subtle">{KIND_ICON[r.kind]}</span>
+                <span className="min-w-0 flex-1 truncate text-body">{r.title}</span>
+                <span className="hidden shrink-0 text-small text-subtle sm:block">{moduleById(r.module).label}</span>
+                <span className="w-24 shrink-0 text-right text-small tabular-nums text-subtle">{ago(r.at)}</span>
+              </button>
+              {isTauri && !isAndroid && r.path && (
+                <IconButton label="Show in folder" onClick={() => void revealPath(r.path!).catch((e) => toast.error(errMsg(e)))}>
+                  <FolderOpen className="size-3.5" />
+                </IconButton>
+              )}
+              <IconButton label="Remove from this list" onClick={() => removeRecent(r.id)}>
+                <X className="size-3.5" />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

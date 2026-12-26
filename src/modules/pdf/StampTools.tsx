@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { degrees, PDFDict, PDFName, rgb, StandardFonts } from '@cantoo/pdf-lib';
 import { Eraser, Hash, ShieldCheck, Square, Trash2, X } from 'lucide-react';
 import { Badge, Button, cx, Field, Progress, Segmented, Slider, Spinner, Switch, useToast } from '../../components/ui';
+import { isCancelled, runTask, saved } from '../../lib/activity';
 import { errMsg } from '../../lib/format';
 import { canvasToBytes, loadPdfLib, PDF_FILTER, renderPage, savePdf } from '../../lib/pdf';
 import { revealPath, safeFileName, saveBytes, stripExt } from '../../lib/tauri';
@@ -63,34 +64,42 @@ export function PageNumbers({ state }: { state: PdfState }) {
     if (!pdf) return;
     setBusy(true);
     try {
-      const doc = await loadPdfLib(pdf.bytes, { password: pdf.password });
-      const font = await doc.embedFont(StandardFonts.Helvetica);
-      for (const s of [o.header, o.footer]) {
-        try {
-          font.encodeText(s);
-        } catch {
-          throw new Error('Header/footer text can only use Latin characters (the stamp font is Helvetica).');
-        }
-      }
-      const count = doc.getPageCount();
-      for (let i = 0; i < count; i++) {
-        // Measure in the page's visual frame (pdf.js viewport handles /Rotate and crop boxes).
-        const vp = (await pdf.doc.getPage(i + 1)).getViewport({ scale: 1 });
-        for (const st of stampsFor(i, count, o)) {
-          const tw = font.widthOfTextAtSize(st.text, o.size);
-          const vx = st.h === 'left' ? o.margin : st.h === 'right' ? vp.width - o.margin - tw : (vp.width - tw) / 2;
-          const vy = st.v === 'top' ? o.margin + o.size * 0.75 : vp.height - o.margin;
-          const [x, y] = vp.convertToPdfPoint(vx, vy);
-          const [x2, y2] = vp.convertToPdfPoint(vx + 10, vy);
-          const angle = (Math.atan2(y2 - y, x2 - x) * 180) / Math.PI;
-          doc.getPage(i).drawText(st.text, { x, y, size: o.size, font, color: rgb(0.25, 0.25, 0.28), rotate: degrees(angle) });
-        }
-      }
-      const bytes = await savePdf(doc);
-      const path = await saveBytes(`${safeFileName(stripExt(pdf.name))}-numbered.pdf`, bytes, PDF_FILTER);
-      if (path) toast.ok(`Numbered ${count - (o.skipFirst ? 1 : 0)} page(s)`, { label: 'Show', run: () => void revealPath(path) });
+      await runTask(
+        { title: `Number pages of ${pdf.name}`, module: 'pdf', tool: 'sign' },
+        async ({ tick }) => {
+          const doc = await loadPdfLib(pdf.bytes, { password: pdf.password });
+          const font = await doc.embedFont(StandardFonts.Helvetica);
+          for (const s of [o.header, o.footer]) {
+            try {
+              font.encodeText(s);
+            } catch {
+              throw new Error('Header/footer text can only use Latin characters (the stamp font is Helvetica).');
+            }
+          }
+          const count = doc.getPageCount();
+          for (let i = 0; i < count; i++) {
+            // Measure in the page's visual frame (pdf.js viewport handles /Rotate and crop boxes).
+            const vp = (await pdf.doc.getPage(i + 1)).getViewport({ scale: 1 });
+            for (const st of stampsFor(i, count, o)) {
+              const tw = font.widthOfTextAtSize(st.text, o.size);
+              const vx = st.h === 'left' ? o.margin : st.h === 'right' ? vp.width - o.margin - tw : (vp.width - tw) / 2;
+              const vy = st.v === 'top' ? o.margin + o.size * 0.75 : vp.height - o.margin;
+              const [x, y] = vp.convertToPdfPoint(vx, vy);
+              const [x2, y2] = vp.convertToPdfPoint(vx + 10, vy);
+              const angle = (Math.atan2(y2 - y, x2 - x) * 180) / Math.PI;
+              doc.getPage(i).drawText(st.text, { x, y, size: o.size, font, color: rgb(0.25, 0.25, 0.28), rotate: degrees(angle) });
+            }
+          }
+          const bytes = await savePdf(doc);
+          tick(null, 'Choose where to save');
+          const path = await saveBytes(`${safeFileName(stripExt(pdf.name))}-numbered.pdf`, bytes, PDF_FILTER);
+          if (path) toast.ok(`Numbered ${count - (o.skipFirst ? 1 : 0)} page(s)`, { label: 'Show', run: () => void revealPath(path) });
+          return saved(path, bytes.length);
+        },
+        (r) => r,
+      );
     } catch (e) {
-      toast.error(errMsg(e));
+      if (!isCancelled(e)) toast.error(errMsg(e));
     } finally {
       setBusy(false);
     }
@@ -152,7 +161,7 @@ export function PageNumbers({ state }: { state: PdfState }) {
             />
           </Field>
           <Field label="Position">
-            <div className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-panel-2 p-1">
+            <div className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-raised p-1">
               {(['top', 'bottom'] as VPos[]).flatMap((v) =>
                 (['left', 'center', 'right'] as HPos[]).map((h) => (
                   <button
@@ -262,46 +271,55 @@ export function Redact({ state }: { state: PdfState }) {
     if (!pdf || !total) return;
     setProgress(0);
     try {
-      const doc = await loadPdfLib(pdf.bytes, { password: pdf.password });
-      // Form fields keep their values outside the page content: bake them in first.
-      try {
-        doc.getForm().flatten();
-      } catch {
-        doc.catalog.delete(PDFName.of('AcroForm'));
-      }
-      const scale = Number(dpi) / 72;
-      const targets = Object.entries(boxes)
-        .filter(([, b]) => b.length)
-        .map(([n, b]) => [Number(n), b] as const)
-        .sort((a, b) => a[0] - b[0]);
-      for (let k = 0; k < targets.length; k++) {
-        const [n, list] = targets[k];
-        const page = await pdf.doc.getPage(n);
-        const vp = page.getViewport({ scale: 1 });
-        // Rasterize the whole page, paint the boxes into the pixels, then
-        // replace the page: no text, vector or image survives under a box.
-        const canvas = await renderPage(page, scale);
-        page.cleanup();
-        const g = canvas.getContext('2d')!;
-        g.fillStyle = '#000';
-        for (const b of list) g.fillRect(Math.floor(b.x * canvas.width), Math.floor(b.y * canvas.height), Math.ceil(b.w * canvas.width) + 1, Math.ceil(b.h * canvas.height) + 1);
-        const img = await doc.embedJpg(await canvasToBytes(canvas, 'image/jpeg', 0.9));
-        canvas.width = canvas.height = 0;
-        const fresh = doc.insertPage(n - 1, [vp.width, vp.height]);
-        fresh.drawImage(img, { x: 0, y: 0, width: vp.width, height: vp.height });
-        doc.removePage(n);
-        setProgress((k + 1) / targets.length);
-      }
-      if (stripMeta) {
-        const info = doc.context.lookup(doc.context.trailerInfo.Info);
-        if (info instanceof PDFDict) for (const key of info.keys()) info.delete(key);
-        doc.catalog.delete(PDFName.of('Metadata'));
-      }
-      const bytes = await savePdf(doc);
-      const path = await saveBytes(`${safeFileName(stripExt(pdf.name))}-redacted.pdf`, bytes, PDF_FILTER);
-      if (path) toast.ok(`Redacted ${total} area(s) on ${targets.length} page(s)`, { label: 'Show', run: () => void revealPath(path) });
+      await runTask(
+        { title: `Redact ${pdf.name}`, module: 'pdf', tool: 'sign' },
+        async ({ tick }) => {
+          const doc = await loadPdfLib(pdf.bytes, { password: pdf.password });
+          // Form fields keep their values outside the page content: bake them in first.
+          try {
+            doc.getForm().flatten();
+          } catch {
+            doc.catalog.delete(PDFName.of('AcroForm'));
+          }
+          const scale = Number(dpi) / 72;
+          const targets = Object.entries(boxes)
+            .filter(([, b]) => b.length)
+            .map(([n, b]) => [Number(n), b] as const)
+            .sort((a, b) => a[0] - b[0]);
+          for (let k = 0; k < targets.length; k++) {
+            const [n, list] = targets[k];
+            const page = await pdf.doc.getPage(n);
+            const vp = page.getViewport({ scale: 1 });
+            // Rasterize the whole page, paint the boxes into the pixels, then
+            // replace the page: no text, vector or image survives under a box.
+            const canvas = await renderPage(page, scale);
+            page.cleanup();
+            const g = canvas.getContext('2d')!;
+            g.fillStyle = '#000';
+            for (const b of list) g.fillRect(Math.floor(b.x * canvas.width), Math.floor(b.y * canvas.height), Math.ceil(b.w * canvas.width) + 1, Math.ceil(b.h * canvas.height) + 1);
+            const img = await doc.embedJpg(await canvasToBytes(canvas, 'image/jpeg', 0.9));
+            canvas.width = canvas.height = 0;
+            const fresh = doc.insertPage(n - 1, [vp.width, vp.height]);
+            fresh.drawImage(img, { x: 0, y: 0, width: vp.width, height: vp.height });
+            doc.removePage(n);
+            setProgress((k + 1) / targets.length);
+            tick((k + 1) / targets.length);
+          }
+          if (stripMeta) {
+            const info = doc.context.lookup(doc.context.trailerInfo.Info);
+            if (info instanceof PDFDict) for (const key of info.keys()) info.delete(key);
+            doc.catalog.delete(PDFName.of('Metadata'));
+          }
+          const bytes = await savePdf(doc);
+          tick(null, 'Choose where to save');
+          const path = await saveBytes(`${safeFileName(stripExt(pdf.name))}-redacted.pdf`, bytes, PDF_FILTER);
+          if (path) toast.ok(`Redacted ${total} area(s) on ${targets.length} page(s)`, { label: 'Show', run: () => void revealPath(path) });
+          return saved(path, bytes.length);
+        },
+        (r) => r,
+      );
     } catch (e) {
-      toast.error(errMsg(e));
+      if (!isCancelled(e)) toast.error(errMsg(e));
     } finally {
       setProgress(null);
     }
@@ -347,7 +365,7 @@ export function Redact({ state }: { state: PdfState }) {
                             title="Remove box"
                             onPointerDown={(e) => e.stopPropagation()}
                             onClick={() => setBoxes((all) => ({ ...all, [pageNo]: (all[pageNo] ?? []).filter((x) => x.id !== b.id) }))}
-                            className="absolute -top-2 -right-2 flex size-4 items-center justify-center rounded-full bg-coral text-white opacity-0 shadow transition-opacity group-hover:opacity-100"
+                            className="absolute -top-2 -right-2 flex size-4 items-center justify-center rounded-full bg-warn text-white opacity-0 shadow transition-opacity group-hover:opacity-100"
                           >
                             <X className="size-3" />
                           </button>
@@ -365,11 +383,11 @@ export function Redact({ state }: { state: PdfState }) {
       }
       side={
         <>
-          <div className="flex items-start gap-2.5 rounded-xl border border-line bg-panel p-3 text-[11.5px] leading-relaxed text-muted">
+          <div className="flex items-start gap-2.5 rounded-xl border border-line bg-card p-3 text-small leading-relaxed text-muted">
             <Square className="mt-0.5 size-3.5 shrink-0 fill-current text-fg" />
             <span>Drag on the page to draw blackout boxes. Hover a box to remove it. Move between pages with the arrows.</span>
           </div>
-          <div className="flex items-center justify-between text-[12px]">
+          <div className="flex items-center justify-between text-small">
             <span className="text-muted">
               {total} box{total === 1 ? '' : 'es'} on {pagesWith} page{pagesWith === 1 ? '' : 's'}
             </span>
@@ -400,7 +418,7 @@ export function Redact({ state }: { state: PdfState }) {
           <Button variant="primary" size="lg" icon={<ShieldCheck className="size-4" />} disabled={!pdf || !total} loading={progress != null} onClick={() => void apply()}>
             Redact &amp; save
           </Button>
-          <p className="text-[11.5px] leading-relaxed text-subtle">
+          <p className="text-small leading-relaxed text-subtle">
             Pages with boxes are flattened into images with the black areas burned in, so the hidden text cannot be copied, searched or recovered. Other pages are left untouched. Form fields are flattened first.
           </p>
         </>

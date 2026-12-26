@@ -102,13 +102,13 @@ function Passwords() {
     <div className="grid grid-cols-[1fr_300px] gap-5">
       <div className="flex flex-col gap-2">
         {list.map((p, i) => (
-          <div key={`${p}-${i}`} style={{ animationDelay: `${i * 30}ms` }} className="animate-rise flex items-center gap-2 rounded-xl border border-line bg-panel px-3 py-2">
-            <code className={cx('selectable min-w-0 flex-1 truncate font-mono text-[13.5px] tracking-wide', i === 0 ? 'text-fg' : 'text-muted')}>{p}</code>
+          <div key={`${p}-${i}`} style={{ animationDelay: `${i * 30}ms` }} className="animate-rise flex items-center gap-2 rounded-xl border border-line bg-card px-3 py-2">
+            <code className={cx('selectable min-w-0 flex-1 truncate font-mono text-body tracking-wide', i === 0 ? 'text-fg' : 'text-muted')}>{p}</code>
             <CopyButton text={p} />
           </div>
         ))}
       </div>
-      <div className="flex flex-col gap-4 rounded-xl border border-line bg-panel p-4">
+      <div className="flex flex-col gap-4 rounded-xl border border-line bg-card p-4">
         <Slider label="Length" value={len} min={6} max={128} onChange={setLen} format={(v) => `${v}`} />
         {(Object.keys(SETS) as (keyof typeof SETS)[]).map((k) => (
           <Switch
@@ -119,7 +119,7 @@ function Passwords() {
           />
         ))}
         <Switch checked={noAmb} onChange={setNoAmb} label="Avoid look-alikes" hint="No l, 1, I, O, 0" />
-        <div className="flex items-center gap-2 text-[12px] text-muted">
+        <div className="flex items-center gap-2 text-small text-muted">
           <Badge tone={label[1] as 'ok'}>{label[0]}</Badge>~{bits} bits of entropy
         </div>
         <Button icon={<RefreshCw className="size-3.5" />} onClick={regen}>
@@ -150,9 +150,9 @@ function Uuids() {
         <div className="flex justify-end">
           <CopyButton text={list.join('\n')} label="Copy all" />
         </div>
-        <pre className="selectable rounded-xl border border-line bg-panel p-3 font-mono text-[13px] leading-[1.8]">{list.join('\n')}</pre>
+        <pre className="selectable rounded-xl border border-line bg-card p-3 font-mono text-body leading-[1.8]">{list.join('\n')}</pre>
       </div>
-      <div className="flex flex-col gap-4 rounded-xl border border-line bg-panel p-4">
+      <div className="flex flex-col gap-4 rounded-xl border border-line bg-card p-4">
         <Field label="Version" hint={ver === 'v7' ? 'Time-ordered, sortable' : 'Fully random'}>
           <Segmented full size="sm" value={ver} onChange={setVer} options={[{ value: 'v4', label: 'v4' }, { value: 'v7', label: 'v7' }]} />
         </Field>
@@ -199,10 +199,10 @@ function Hashes() {
   return (
     <div className="flex flex-col gap-4">
       {file ? (
-        <div className="flex items-center gap-3 rounded-xl border border-line bg-panel px-4 py-3">
+        <div className="flex items-center gap-3 rounded-xl border border-line bg-card px-4 py-3">
           <Hash className="size-4 text-accent" />
-          <span className="min-w-0 flex-1 truncate text-[13px]">{file.name}</span>
-          <span className="font-mono text-[11.5px] text-subtle">{formatBytes(file.size)}</span>
+          <span className="min-w-0 flex-1 truncate text-body">{file.name}</span>
+          <span className="font-mono text-small text-subtle">{formatBytes(file.size)}</span>
           <Button size="sm" variant="ghost" onClick={() => setFile(null)}>
             Hash text instead
           </Button>
@@ -213,15 +213,15 @@ function Hashes() {
           <Dropzone compact multiple={false} onFiles={(f) => void onFile(f[0])} title="Or drop a file" subtitle="Checksums computed locally" />
         </div>
       )}
-      {err && <div className="text-[12px] text-err">{err}</div>}
+      {err && <div className="text-small text-err">{err}</div>}
       <div className="flex flex-col gap-1.5">
         {ALGOS.map((a) => {
           const h = hashes[a];
           const match = want && h ? h === want : null;
           return (
-            <div key={a} className={cx('flex items-center gap-3 rounded-lg border bg-panel px-3 py-2', match === true ? 'border-ok/50' : 'border-line')}>
-              <span className="w-16 shrink-0 font-mono text-[11px] text-subtle">{a}</span>
-              <code className="selectable min-w-0 flex-1 truncate font-mono text-[12px] text-muted">{h ?? '…'}</code>
+            <div key={a} className={cx('flex items-center gap-3 rounded-lg border bg-card px-3 py-2', match === true ? 'border-ok/50' : 'border-line')}>
+              <span className="w-16 shrink-0 font-mono text-caption text-subtle">{a}</span>
+              <code className="selectable min-w-0 flex-1 truncate font-mono text-small text-muted">{h ?? '…'}</code>
               {match === true && <Badge tone="ok">match</Badge>}
               {h && <CopyButton text={h} />}
             </div>

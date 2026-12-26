@@ -86,7 +86,7 @@ export default function TranscriptMaker() {
             </div>
           )}
 
-          <div className="grid gap-4 rounded-2xl border border-line bg-panel p-3 sm:grid-cols-2">
+          <div className="grid gap-4 rounded-xl border border-line bg-card p-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <span className="label">Quality</span>
               <Segmented<Quality>
@@ -112,7 +112,7 @@ export default function TranscriptMaker() {
                 ]}
               />
             </div>
-            <p className="text-[11.5px] text-subtle sm:col-span-2">Settings apply to files you add next. Accurate takes a few times longer. Silence and music are skipped, and Hindi works in both presets (Settings → Transcription has a Large model for Hinglish).</p>
+            <p className="text-small text-subtle sm:col-span-2">Settings apply to files you add next. Accurate takes a few times longer. Silence and music are skipped, and Hindi works in both presets (Settings → Transcription has a Large model for Hinglish).</p>
           </div>
 
           <WhisperSetup quality={prefs.quality} />
@@ -120,7 +120,7 @@ export default function TranscriptMaker() {
           {jobs.length > 0 && (
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="text-[13px] font-semibold">
+                <span className="text-body font-semibold">
                   Queue <span className="font-normal text-subtle">· {done.length} of {jobs.length} done</span>
                 </span>
                 <span className="ml-auto">
@@ -182,16 +182,16 @@ function JobCard({ job, stamps, ready }: { job: TranscriptJob; stamps: boolean; 
   const meta = [job.duration != null ? formatDuration(job.duration) : null, job.status === 'done' && job.detected ? (LANG_NAME[job.detected] ?? job.detected.toUpperCase()) : null, job.engine, job.status === 'done' ? job.device : null, job.status === 'done' && job.took != null ? `took ${formatDuration(job.took)}` : null].filter(Boolean);
 
   return (
-    <div data-testid="transcript-job" data-status={job.status} className="overflow-hidden rounded-xl border border-line bg-panel">
+    <div data-testid="transcript-job" data-status={job.status} className="overflow-hidden rounded-xl border border-line bg-card">
       <div className="flex items-center gap-3 p-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-panel-2 text-muted">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-raised text-muted">
           <Icon className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-medium" title={job.name}>
+          <div className="truncate text-body font-medium" title={job.name}>
             {job.name}
           </div>
-          <div className="flex flex-wrap items-center gap-x-2 text-[11.5px] text-subtle">{meta.length ? meta.join(' · ') : '—'}</div>
+          <div className="flex flex-wrap items-center gap-x-2 text-small text-subtle">{meta.length ? meta.join(' · ') : '—'}</div>
         </div>
         <Badge tone={job.status === 'done' ? 'ok' : job.status === 'error' ? 'err' : job.status === 'processing' ? 'accent' : 'neutral'}>{job.status === 'processing' && pct != null ? `${Math.round(pct)}%` : STATUS_LABEL[job.status]}</Badge>
         {(job.status === 'processing' || job.status === 'queued') && (
@@ -218,14 +218,14 @@ function JobCard({ job, stamps, ready }: { job: TranscriptJob; stamps: boolean; 
       {job.status === 'processing' && (
         <div className="flex flex-col gap-1 px-3 pb-3">
           <Progress value={pct ?? 0} indeterminate={pct == null} />
-          <span data-testid="job-stage" className="flex flex-wrap gap-x-3 font-mono text-[11px] text-subtle">
+          <span data-testid="job-stage" className="flex flex-wrap gap-x-3 font-mono text-caption text-subtle">
             <span className="text-fg">{stageText(job)}</span>
             <span>{formatDuration(elapsed)} elapsed</span>
           </span>
         </div>
       )}
-      {job.status === 'queued' && !ready && <div className="px-3 pb-3 text-[11.5px] text-warn">Set up Whisper above to start.</div>}
-      {job.status === 'error' && <div className="selectable px-3 pb-3 font-mono text-[11.5px] text-err">{job.error}</div>}
+      {job.status === 'queued' && !ready && <div className="px-3 pb-3 text-small text-warn">Set up Whisper above to start.</div>}
+      {job.status === 'error' && <div className="selectable px-3 pb-3 font-mono text-small text-err">{job.error}</div>}
       {showText && (
         <div className="flex flex-col gap-3 border-t border-line p-3">
           {job.status === 'done' && (
@@ -250,14 +250,14 @@ function JobCard({ job, stamps, ready }: { job: TranscriptJob; stamps: boolean; 
               </Button>
             </div>
           )}
-          <div ref={live} data-testid="transcript-text" className="selectable flex max-h-80 flex-col gap-1.5 overflow-y-auto rounded-lg bg-panel-2 p-3 text-[13px] leading-relaxed">
+          <div ref={live} data-testid="transcript-text" className="selectable flex max-h-80 flex-col gap-1.5 overflow-y-auto rounded-lg bg-raised p-3 text-body leading-relaxed">
             {job.cues.map((c, i) => (
               <p key={i}>
-                {stamps && <span className="mr-2 font-mono text-[11.5px] text-accent">[{clock(c.start)}]</span>}
+                {stamps && <span className="mr-2 font-mono text-small text-accent">[{clock(c.start)}]</span>}
                 {c.text}
               </p>
             ))}
-            {job.status === 'processing' && <p className="animate-pulse text-[12px] text-subtle">Listening…</p>}
+            {job.status === 'processing' && <p className="animate-pulse text-small text-subtle">Listening…</p>}
           </div>
         </div>
       )}

@@ -15,10 +15,10 @@ export async function shrink(pdf: Uint8Array) {
 }`;
 
 const BACKGROUNDS = {
-  prism: { label: 'Prism', css: 'linear-gradient(135deg,#22d3ee 0%,#6366f1 50%,#fb7185 100%)', stops: ['#22d3ee', '#6366f1', '#fb7185'] },
+  prism: { label: 'Prism', css: 'linear-gradient(135deg,#0e7490 0%,#0f766e 50%,#a16207 100%)', stops: ['#0e7490', '#0f766e', '#a16207'] },
   ocean: { label: 'Ocean', css: 'linear-gradient(135deg,#0ea5e9,#22d3ee 55%,#a7f3d0)', stops: ['#0ea5e9', '#22d3ee', '#a7f3d0'] },
-  sunset: { label: 'Sunset', css: 'linear-gradient(135deg,#f97316,#fb7185 50%,#a855f7)', stops: ['#f97316', '#fb7185', '#a855f7'] },
-  midnight: { label: 'Midnight', css: 'linear-gradient(135deg,#1e1b4b,#0f172a 60%,#111827)', stops: ['#1e1b4b', '#0f172a', '#111827'] },
+  sunset: { label: 'Sunset', css: 'linear-gradient(135deg,#f97316,#ea580c 50%,#be185d)', stops: ['#f97316', '#ea580c', '#be185d'] },
+  midnight: { label: 'Midnight', css: 'linear-gradient(135deg,#1a2233,#0f172a 60%,#111827)', stops: ['#1a2233', '#0f172a', '#111827'] },
   none: { label: 'None', css: 'transparent', stops: [] as string[] },
 } as const;
 type Bg = keyof typeof BACKGROUNDS;
@@ -221,7 +221,7 @@ export default function CodeCardTool() {
         </div>
         <textarea className="textarea min-h-[180px] flex-1" spellCheck={false} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Paste your code" />
       </div>
-      <aside className="flex w-[280px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-sunken p-5">
+      <aside className="flex w-[280px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line bg-sidebar p-5">
         <Field label="Language">
           <Select value={lang} onChange={setLang} options={[{ value: 'auto', label: 'Auto-detect' }, ...HL_LANGUAGES.map((l) => ({ value: l, label: l }))]} />
         </Field>

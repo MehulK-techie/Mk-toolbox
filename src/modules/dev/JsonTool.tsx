@@ -94,12 +94,12 @@ function Formatter({ incoming }: { incoming: { seq: number; text: string } | nul
             ))}
         </div>
       </div>
-      {parsed.error && <div className="selectable rounded-lg border border-err/20 bg-err/[0.06] px-3 py-2 font-mono text-[12px] text-err">{parsed.error}</div>}
+      {parsed.error && <div className="selectable rounded-lg border border-err/20 bg-err/[0.06] px-3 py-2 font-mono text-small text-err">{parsed.error}</div>}
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-4">
         <div className="flex min-h-0 flex-col gap-1.5">
           <div className="flex items-center justify-between">
             <span className="label">Input</span>
-            <span className="font-mono text-[11px] text-subtle">{formatBytes(new Blob([input]).size)}</span>
+            <span className="font-mono text-caption text-subtle">{formatBytes(new Blob([input]).size)}</span>
           </div>
           <textarea className={cx('textarea flex-1', parsed.error && 'border-err/40')} value={input} onChange={(e) => setInput(e.target.value)} spellCheck={false} placeholder="Paste JSON…" />
         </div>
@@ -107,7 +107,7 @@ function Formatter({ incoming }: { incoming: { seq: number; text: string } | nul
           <div className="flex items-center justify-between">
             <span className="label">Output</span>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[11px] text-subtle">{output && formatBytes(new Blob([output]).size)}</span>
+              <span className="font-mono text-caption text-subtle">{output && formatBytes(new Blob([output]).size)}</span>
               <CopyButton text={output} />
             </div>
           </div>
@@ -176,11 +176,11 @@ function Differ() {
           </Badge>
         )}
       </div>
-      {result.error && <div className="rounded-lg border border-err/20 bg-err/[0.06] px-3 py-2 font-mono text-[12px] text-err">{result.error}</div>}
+      {result.error && <div className="rounded-lg border border-err/20 bg-err/[0.06] px-3 py-2 font-mono text-small text-err">{result.error}</div>}
       {result.changes && result.changes.length > 0 && (
         <div className="selectable overflow-hidden rounded-xl border border-line">
           {result.changes.slice(0, 200).map((c, i) => (
-            <div key={i} className="flex items-center gap-3 border-b border-line bg-panel px-3 py-1.5 font-mono text-[12px] last:border-b-0">
+            <div key={i} className="flex items-center gap-3 border-b border-line bg-card px-3 py-1.5 font-mono text-small last:border-b-0">
               <Badge tone={c.kind === 'added' ? 'ok' : c.kind === 'removed' ? 'err' : 'warn'}>{c.kind}</Badge>
               <span className="text-fg">{c.path}</span>
               <span className="ml-auto truncate text-subtle">
@@ -191,7 +191,7 @@ function Differ() {
         </div>
       )}
       {rows.length > 0 && (
-        <div className="selectable grid grid-cols-2 overflow-hidden rounded-xl border border-line font-mono text-[12px] leading-5">
+        <div className="selectable grid grid-cols-2 overflow-hidden rounded-xl border border-line font-mono text-small leading-5">
           {rows.map((r, i) => (
             <div key={i} className="contents">
               <div className={cx('min-h-5 border-r border-line px-3 whitespace-pre', r.t === 'del' || r.t === 'mod' ? 'bg-err/10 text-err' : 'text-muted')}>{r.l ?? ''}</div>

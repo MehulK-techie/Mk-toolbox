@@ -15,7 +15,7 @@ const SAMPLES: [string, string][] = [
   ['URL', 'https://example.com/search?q=mk%20toolbox&lang=en#top'],
   ['Timestamp', '1765600000'],
   ['Cron', '30 9 * * 1-5'],
-  ['Color', '#818cf8'],
+  ['Color', '#6ea8fe'],
 ];
 
 function b64decode(s: string): string | null {
@@ -172,7 +172,7 @@ export default function AutoTool() {
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="label mr-1">Input</span>
         {SAMPLES.map(([label, v]) => (
-          <button key={label} type="button" onClick={() => setInput(v)} className="touch-exempt h-6 rounded-md border border-line px-2 text-[11px] text-muted hover:text-fg">
+          <button key={label} type="button" onClick={() => setInput(v)} className="touch-exempt h-6 rounded-md border border-line px-2 text-caption text-muted hover:text-fg">
             {label}
           </button>
         ))}
@@ -205,10 +205,10 @@ export default function AutoTool() {
               <span className="label">{label}</span>
               <CopyButton text={value} />
             </div>
-            <pre className="selectable max-h-72 overflow-auto font-mono text-[12px] break-all whitespace-pre-wrap text-fg">{value || ' '}</pre>
+            <pre className="selectable max-h-72 overflow-auto font-mono text-small break-all whitespace-pre-wrap text-fg">{value || ' '}</pre>
           </div>
         ))}
-        {!out.blocks.length && <div className="py-10 text-center text-[12.5px] text-subtle">Paste something on the left.</div>}
+        {!out.blocks.length && <div className="py-10 text-center text-body text-subtle">Paste something on the left.</div>}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { FolderOpen, Scissors } from 'lucide-react';
 import { Button, cx, Field, Segmented, Switch, useToast } from '../../components/ui';
+import { isCancelled, runTask, saved } from '../../lib/activity';
 import { errMsg, formatBytes } from '../../lib/format';
 import { loadPdfLib, parseRanges, PDF_FILTER, savePdf } from '../../lib/pdf';
 import { pickFolder, revealPath, safeFileName, saveBytes, stripExt, writeFilesToFolder } from '../../lib/tauri';
@@ -43,31 +44,40 @@ export default function SplitTool() {
     if (!pdf || !parsed.groups.length) return;
     setBusy(true);
     try {
-      const src = await loadPdfLib(pdf.bytes);
-      const base = safeFileName(stripExt(pdf.name));
-      const label = (g: number[]) => (g.length === 1 ? `p${g[0] + 1}` : `p${g[0] + 1}-${g[g.length - 1] + 1}`);
-      const build = async (indices: number[]) => {
-        const out = await PDFDocument.create();
-        const copied = await out.copyPages(src, indices);
-        copied.forEach((p) => out.addPage(p));
-        return savePdf(out);
-      };
+      await runTask(
+        { title: `Split ${pdf.name}`, module: 'pdf', tool: 'split' },
+        async ({ tick }) => {
+          const src = await loadPdfLib(pdf.bytes);
+          const base = safeFileName(stripExt(pdf.name));
+          const label = (g: number[]) => (g.length === 1 ? `p${g[0] + 1}` : `p${g[0] + 1}-${g[g.length - 1] + 1}`);
+          const build = async (indices: number[]) => {
+            const out = await PDFDocument.create();
+            const copied = await out.copyPages(src, indices);
+            copied.forEach((p) => out.addPage(p));
+            return savePdf(out);
+          };
 
-      const singleFile = mode === 'ranges' && !separate;
-      if (singleFile) {
-        const bytes = await build(parsed.groups.flat());
-        const path = await saveBytes(`${base}-extract.pdf`, bytes, PDF_FILTER);
-        if (path) toast.ok(`Extracted ${parsed.groups.flat().length} pages · ${formatBytes(bytes.length)}`, { label: 'Show', run: () => void revealPath(path) });
-      } else {
-        const folder = await pickFolder('Choose a folder for the split files');
-        if (!folder) return;
-        const files = [];
-        for (const g of parsed.groups) files.push({ name: `${base}_${label(g)}.pdf`, data: await build(g) });
-        const paths = await writeFilesToFolder(folder, files);
-        toast.ok(`Wrote ${paths.length} PDFs`, { label: 'Open folder', run: () => void revealPath(folder) });
-      }
+          const singleFile = mode === 'ranges' && !separate;
+          if (singleFile) {
+            const bytes = await build(parsed.groups.flat());
+            tick(null, 'Choose where to save');
+            const path = await saveBytes(`${base}-extract.pdf`, bytes, PDF_FILTER);
+            if (path) toast.ok(`Extracted ${parsed.groups.flat().length} pages · ${formatBytes(bytes.length)}`, { label: 'Show', run: () => void revealPath(path) });
+            return saved(path, bytes.length);
+          } else {
+            const folder = await pickFolder('Choose a folder for the split files');
+            if (!folder) return saved(null);
+            const files = [];
+            for (const g of parsed.groups) files.push({ name: `${base}_${label(g)}.pdf`, data: await build(g) });
+            const paths = await writeFilesToFolder(folder, files);
+            toast.ok(`Wrote ${paths.length} PDFs`, { label: 'Open folder', run: () => void revealPath(folder) });
+            return saved(folder);
+          }
+        },
+        (r) => r,
+      );
     } catch (e) {
-      toast.error(errMsg(e));
+      if (!isCancelled(e)) toast.error(errMsg(e));
     } finally {
       setBusy(false);
     }
@@ -92,7 +102,7 @@ export default function SplitTool() {
                     >
                       <PageThumb doc={p.doc} page={i + 1} px={150} className="h-full w-full" />
                     </div>
-                    <span className={cx('font-mono text-[11px]', highlighted.has(i) ? 'text-fg' : 'text-subtle')}>{i + 1}</span>
+                    <span className={cx('font-mono text-caption', highlighted.has(i) ? 'text-fg' : 'text-subtle')}>{i + 1}</span>
                   </div>
                 ))}
               </div>
@@ -119,7 +129,7 @@ export default function SplitTool() {
             <>
               <Field label="Pages" hint={pdf ? `1–${pdf.pageCount}` : undefined}>
                 <input className="input font-mono" value={spec} onChange={(e) => setSpec(e.target.value)} placeholder="1-3, 5, 8-12" />
-                {parsed.error ? <span className="text-[11.5px] text-err">{parsed.error}</span> : <span className="text-[11.5px] text-subtle">Use “7-” for page 7 to the end, “5-1” for reversed.</span>}
+                {parsed.error ? <span className="text-small text-err">{parsed.error}</span> : <span className="text-small text-subtle">Use “7-” for page 7 to the end, “5-1” for reversed.</span>}
               </Field>
               <Switch checked={separate} onChange={setSeparate} label="One file per range" hint="Off: all ranges into a single PDF" />
             </>
@@ -129,7 +139,7 @@ export default function SplitTool() {
               <input type="number" min={1} className="input font-mono" value={chunk} onChange={(e) => setChunk(Math.max(1, Number(e.target.value) || 1))} />
             </Field>
           )}
-          <div className="rounded-lg border border-line bg-panel px-3 py-2.5 text-[12px] text-muted">
+          <div className="rounded-lg border border-line bg-card px-3 py-2.5 text-small text-muted">
             {pdf && !parsed.error ? (
               mode === 'ranges' && !separate ? (
                 <>1 file with {parsed.groups.flat().length} pages</>

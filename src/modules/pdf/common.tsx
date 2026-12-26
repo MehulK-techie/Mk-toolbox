@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PageViewport, PDFDocumentProxy } from 'pdfjs-dist';
 import { ChevronLeft, ChevronRight, FileText, Lock, SlidersHorizontal, X } from 'lucide-react';
-import { BottomSheet, Button, Dropzone, Spinner } from '../../components/ui';
+import { BottomSheet, HeaderAction, Button, Dropzone, Spinner } from '../../components/ui';
 import { useIsMobile } from '../../lib/useMobile';
 import { formatBytes, errMsg } from '../../lib/format';
 import { closePdf, isPasswordError, openPdfJs, readFile, renderDpr, renderPage, thumbnail } from '../../lib/pdf';
@@ -81,10 +81,10 @@ export function PdfLoader({
   if (state.pending)
     return (
       <div className="mx-auto flex max-w-sm flex-col items-center gap-3 py-12 text-center">
-        <div className="flex size-11 items-center justify-center rounded-xl border border-line bg-panel-2 text-warn">
+        <div className="flex size-11 items-center justify-center rounded-xl border border-line bg-raised text-warn">
           <Lock className="size-4" />
         </div>
-        <div className="text-[13px] font-medium">{state.pending.name} is password-protected</div>
+        <div className="text-body font-medium">{state.pending.name} is password-protected</div>
         <form
           className="flex w-full gap-2"
           onSubmit={(e) => {
@@ -97,7 +97,7 @@ export function PdfLoader({
             Open
           </Button>
         </form>
-        {state.error && <div className="text-[12px] text-err">{state.error}</div>}
+        {state.error && <div className="text-small text-err">{state.error}</div>}
         <Button variant="ghost" size="sm" onClick={state.clear}>
           Choose another file
         </Button>
@@ -106,22 +106,22 @@ export function PdfLoader({
   return (
     <div className="flex flex-col gap-2">
       <PdfDrop onFile={(f) => void state.load(f)} title={title} />
-      {state.error && <div className="text-[12px] text-err">{state.error}</div>}
+      {state.error && <div className="text-small text-err">{state.error}</div>}
     </div>
   );
 }
 
 export function FileCard({ name, size, pages, onClear, extra }: { name: string; size: number; pages?: number; onClear: () => void; extra?: ReactNode }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-line bg-panel px-3.5 py-2.5">
+    <div className="flex items-center gap-3 rounded-xl border border-line bg-card px-3.5 py-2.5">
       <div className="flex size-8 items-center justify-center rounded-lg bg-err/10 text-err">
         <FileText className="size-4" />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[13px] font-medium text-fg" title={name}>
+        <div className="truncate text-body font-medium text-fg" title={name}>
           {name}
         </div>
-        <div className="font-mono text-[11px] text-subtle">
+        <div className="font-mono text-caption text-subtle">
           {formatBytes(size)}
           {pages != null && ` · ${pages} page${pages === 1 ? '' : 's'}`}
         </div>
@@ -198,8 +198,8 @@ export function ToolLayout({ main, side, ready = true, action, status }: { main:
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="animate-fade-in min-h-0 flex-1 overflow-y-auto p-4">{main}</div>
-        {status && <div className="shrink-0 border-t border-line bg-bg px-3 pt-2">{status}</div>}
-        <div data-testid="mobile-actionbar" className="pl-safe pr-safe flex shrink-0 items-center gap-2 border-t border-line bg-bg px-3 py-2">
+        {status && <div className="shrink-0 border-t border-line bg-canvas px-3 pt-2">{status}</div>}
+        <div data-testid="mobile-actionbar" className="pl-safe pr-safe flex shrink-0 items-center gap-2 border-t border-line bg-canvas px-3 py-2">
           <Button size="lg" className="h-12" icon={<SlidersHorizontal className="size-4" />} onClick={() => setSheet(true)} data-testid="options-button">
             Options
           </Button>
@@ -214,12 +214,12 @@ export function ToolLayout({ main, side, ready = true, action, status }: { main:
   // settings drop below the work area instead of squeezing it.
   return (
     <div className="@container flex min-h-0 flex-1">
+      <HeaderAction>{action}</HeaderAction>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @2xl:flex-row @2xl:overflow-hidden">
         <div className="animate-fade-in min-w-0 flex-1 p-4 md:p-6 @2xl:overflow-y-auto">{main}</div>
-        <aside className="animate-slide-in shrink-0 border-line bg-sunken p-4 md:p-5 @max-2xl:border-t @2xl:w-[300px] @2xl:overflow-y-auto @2xl:border-l">
+        <aside className="animate-slide-in shrink-0 border-line bg-sidebar p-4 md:p-5 @max-2xl:border-t @2xl:w-[300px] @2xl:overflow-y-auto @2xl:border-l">
           <div className="flex flex-col gap-5">
             {side}
-            {action && <div className="flex flex-col gap-2 [&>button]:w-full">{action}</div>}
             {status}
           </div>
         </aside>
@@ -259,7 +259,7 @@ export function PageNav({ page, count, onChange }: { page: number; count: number
       <button type="button" className="rounded-md p-1 text-muted hover:bg-ink/5 hover:text-fg disabled:opacity-30" disabled={page <= 1} onClick={() => onChange(page - 1)}>
         <ChevronLeft className="size-4" />
       </button>
-      <span className="min-w-16 text-center font-mono text-[12px] text-muted">
+      <span className="min-w-16 text-center font-mono text-small text-muted">
         {page} / {count}
       </span>
       <button type="button" className="rounded-md p-1 text-muted hover:bg-ink/5 hover:text-fg disabled:opacity-30" disabled={page >= count} onClick={() => onChange(page + 1)}>
