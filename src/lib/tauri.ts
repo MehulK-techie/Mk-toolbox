@@ -3,11 +3,15 @@
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { addRecent, kindFromName } from './recent';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { join, tempDir } from '@tauri-apps/api/path';
-import { open as openDialog, save as saveDialog, type DialogFilter } from '@tauri-apps/plugin-dialog';
-import { writeFile, mkdir } from '@tauri-apps/plugin-fs';
+import { convertFileSrc } from '@tauri-apps/api/core';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { confirmAction } from './confirm';
+
+/** File type offered in a native dialog. */
+export interface DialogFilter {
+  name: string;
+  extensions: string[];
+}
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -29,8 +33,9 @@ export function onEvent<T>(name: string, cb: (payload: T) => void): Promise<Unli
 
 // ------------------------------------------------------------------ system
 
+export type BinaryName = 'yt-dlp' | 'ffmpeg' | 'tesseract' | 'whisper';
 export interface BinaryStatus {
-  name: 'yt-dlp' | 'ffmpeg' | 'tesseract';
+  name: BinaryName;
   found: boolean;
   path: string | null;
   version: string | null;
@@ -46,14 +51,21 @@ export const api = {
   checkBinaries: () => invoke<SystemReport>('check_binaries'),
   launchLocalSend: () => invoke<string>('launch_localsend'),
   defaultOutputDir: () => invoke<string>('default_output_dir'),
-  ensureDir: (path: string) => invoke<void>('ensure_dir', { path }),
-  fileSize: (path: string) => invoke<number>('file_size', { path }),
   reveal: (path: string) => invoke<void>('reveal_in_folder', { path }),
   openPath: (path: string) => invoke<void>('open_in_default_app', { path }),
   /** Small app files under ~/.mk-toolbox (desktop) or app data (Android). */
   storeRead: (name: string) => invoke<string | null>('store_read', { name }),
   storeWrite: (name: string, content: string) => invoke<void>('store_write', { name, content }),
   storePath: (name: string) => invoke<string>('store_path', { name }),
+  /** Move an unreadable store file out of the way (kept, never deleted). Returns its new path. */
+  storeSetAside: (name: string) => invoke<string>('store_set_aside', { name }),
+  storeMigrate: (settings: string) => invoke<{ from: number; to: number; backup: string | null }>('store_migrate', { settings }),
+  storeBackup: (settings: string) => invoke<string | null>('store_backup', { settings }),
+  hasAccess: (path: string) => invoke<boolean>('has_access', { path }),
+  listAccess: () => invoke<[number, string[]]>('list_access'),
+  clearAccess: () => invoke<void>('clear_access'),
+  readLog: (lines: number) => invoke<string[]>('read_log', { lines }),
+  openLogs: () => invoke<void>('open_logs'),
   cancelJob: (id: string) => invoke<boolean>('cancel_job', { id }),
 };
 
@@ -92,53 +104,46 @@ function browserDownload(name: string, bytes: Uint8Array | string, mime = 'appli
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+const toBytes = (data: Uint8Array | string) => (typeof data === 'string' ? new TextEncoder().encode(data) : data);
+
 /**
- * Ask where to save, then write the bytes. Returns the saved path, or null if
- * the user cancelled. In a browser it triggers a download instead.
+ * Ask where to save, then write the bytes. Rust opens the dialog and writes
+ * the file atomically, so this page never holds a writable path. Returns the
+ * saved path, or null if the user cancelled. In a browser it downloads instead.
  */
-export async function saveBytes(
-  suggestedName: string,
-  data: Uint8Array | string,
-  filters?: DialogFilter[],
-): Promise<string | null> {
+export async function saveBytes(suggestedName: string, data: Uint8Array | string, filters?: DialogFilter[]): Promise<string | null> {
   if (!isTauri) {
     browserDownload(suggestedName, data);
     addRecent({ title: suggestedName });
     return suggestedName;
   }
-  const dir = await getOutputDir().catch(() => '');
-  const path = await saveDialog({
-    defaultPath: dir ? await join(dir, suggestedName) : suggestedName,
-    filters,
+  const f = filters?.[0];
+  const path = await invokeRaw<string | null>('save_file', toBytes(data), {
+    'x-name': encodeURIComponent(suggestedName),
+    'x-ext': encodeURIComponent(f?.extensions[0] ?? ''),
+    'x-filter-name': encodeURIComponent(f?.name ?? 'File'),
   });
-  if (!path) return null;
-  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
-  await writeFile(path, bytes);
-  addRecent({ path });
+  if (path) addRecent({ path });
   return path;
 }
 
-/** Pick a folder (defaults to ~/Downloads/MK-Toolbox). */
+/** Pick an output folder (starts at ~/Downloads/MK-Toolbox). */
 export async function pickFolder(title = 'Choose output folder'): Promise<string | null> {
   if (!isTauri) return 'browser-downloads';
-  const dir = await getOutputDir().catch(() => undefined);
-  const res = await openDialog({ directory: true, recursive: true, defaultPath: dir, title });
-  return typeof res === 'string' ? res : null;
+  return invoke<string | null>('pick_folder', { title });
 }
 
-/** Write many files into a folder (creating it). Returns full paths. */
+/** Where should a job write its result? One dialog answer allows one write. */
+export const pickSavePath = (name: string, beside: string | null, filters: DialogFilter[]) => invoke<string | null>('pick_save_path', { name, beside, accept: filters });
+
+/** Write many files into a picked folder. Existing files are kept ("name (2)"). Returns full paths. */
 export async function writeFilesToFolder(folder: string, files: { name: string; data: Uint8Array }[]): Promise<string[]> {
   if (!isTauri) {
     for (const f of files) browserDownload(f.name, f.data);
     return files.map((f) => f.name);
   }
-  await mkdir(folder, { recursive: true }).catch(() => api.ensureDir(folder));
   const out: string[] = [];
-  for (const f of files) {
-    const p = await join(folder, f.name);
-    await writeFile(p, f.data);
-    out.push(p);
-  }
+  for (const f of files) out.push(await invokeRaw<string>('write_in_folder', f.data, { 'x-folder': encodeURIComponent(folder), 'x-name': encodeURIComponent(f.name) }));
   if (out.length === 1) addRecent({ path: out[0] });
   else if (out.length > 1) addRecent({ path: folder, title: `${out.length} files in ${folder.split(/[\\/]/).pop()}`, kind: kindFromName(files[0].name) });
   return out;
@@ -147,9 +152,7 @@ export async function writeFilesToFolder(folder: string, files: { name: string; 
 /** Native open dialog returning paths (used where Rust needs a real path, e.g. ffmpeg). */
 export async function pickFiles(opts: { multiple?: boolean; filters?: DialogFilter[]; title?: string }): Promise<string[]> {
   if (!isTauri) return [];
-  const res = await openDialog({ multiple: !!opts.multiple, filters: opts.filters, title: opts.title });
-  if (!res) return [];
-  return Array.isArray(res) ? res : [res];
+  return invoke<string[]>('pick_files', { multiple: !!opts.multiple, title: opts.title ?? null, accept: opts.filters ?? [] });
 }
 
 /** Listeners told about every successful copyText (the clipboard history). */
@@ -183,9 +186,27 @@ export async function copyText(text: string): Promise<void> {
   copyListeners.forEach((l) => l(text));
 }
 
-export async function openExternal(url: string) {
-  if (isTauri) await openUrl(url);
-  else window.open(url, '_blank', 'noopener');
+/**
+ * Open a web page in the browser. Only https: links open straight away; a
+ * plain http: link is shown first, and every other scheme is refused.
+ */
+export async function openExternal(raw: string) {
+  const url = externalUrl(raw);
+  if (!url) throw new Error('Only web links can be opened');
+  const insecure = url.protocol === 'http:';
+  if (insecure && !(await confirmAction({ title: 'Open an unencrypted link?', body: 'This page does not use https, so others on your network could see or change it.', items: [url.href], confirm: 'Open link' }))) return;
+  if (isTauri) await invoke('open_external', { url: url.href, allowHttp: insecure });
+  else window.open(url.href, '_blank', 'noopener,noreferrer');
+}
+
+/** The link if it is http(s) without embedded credentials, else null. */
+export function externalUrl(raw: string): URL | null {
+  try {
+    const u = new URL(raw.trim());
+    return (u.protocol === 'https:' || u.protocol === 'http:') && u.hostname && !u.username && !u.password ? u : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function revealPath(path: string) {
@@ -193,21 +214,32 @@ export async function revealPath(path: string) {
   await api.reveal(path);
 }
 
+const CHUNK = 4 * 1024 * 1024;
 /**
  * Give a dropped File (which has no path in a webview) a real path that Rust
- * tools like ffmpeg can open: it is streamed into $TEMP/mk-toolbox.
+ * tools like ffmpeg can open: it is streamed into the app's private scratch
+ * folder, which is emptied when the app quits.
  */
 export async function fileToTempPath(file: File): Promise<string> {
   if (!isTauri) throw new Error('This feature needs the MK Toolbox desktop app');
-  const dir = await join(await tempDir(), 'mk-toolbox');
-  await mkdir(dir, { recursive: true }).catch(() => api.ensureDir(dir));
-  const path = await join(dir, `${Date.now().toString(36)}-${safeFileName(file.name)}`);
-  await writeFile(path, file.stream());
+  let path = '';
+  for (let at = 0; at === 0 || at < file.size; at += CHUNK) {
+    const part = new Uint8Array(await file.slice(at, at + CHUNK).arrayBuffer());
+    path = await invokeRaw<string>('stage_chunk', part, path ? { 'x-path': encodeURIComponent(path) } : { 'x-name': encodeURIComponent(file.name) });
+  }
   return path;
 }
 
-/** True for files created by fileToTempPath (outputs should not go next to them). */
-export const isTempCopy = (path: string) => /[\\/]mk-toolbox[\\/][0-9a-z]+-[^\\/]+$/.test(path) && /te?mp/i.test(path);
+/** Delete the scratch copy made by fileToTempPath (does nothing for other paths). */
+export const releaseTemp = (path: string | null | undefined) => {
+  if (path && isTauri) void invoke('unstage', { path }).catch(() => {});
+};
+
+/** URL a <video> or <img> can load for a picked or generated file. */
+export const mediaSrc = (path: string) => convertFileSrc(path);
+
+/** Let a file picked in an earlier session play again. */
+export const allowMedia = (path: string) => invoke<string>('allow_media', { path });
 
 /**
  * True where the Web Share API can send files (Chrome on Android, Safari,

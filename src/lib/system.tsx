@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api, isTauri, type SystemReport } from './tauri';
+import { logError } from './diag';
+import { api, isTauri, type BinaryName, type SystemReport } from './tauri';
 
 interface SystemApi {
   report: SystemReport | null;
   loading: boolean;
   refresh: () => Promise<void>;
-  has: (bin: 'yt-dlp' | 'ffmpeg' | 'tesseract') => boolean;
+  has: (bin: BinaryName) => boolean;
 }
 
 const Ctx = createContext<SystemApi>({ report: null, loading: false, refresh: async () => {}, has: () => false });
@@ -19,7 +20,7 @@ export function SystemProvider({ children }: { children: ReactNode }) {
     if (!isTauri) {
       setReport({
         os: navigator.userAgent.includes('Windows') ? 'windows' : /Mac/.test(navigator.userAgent) ? 'macos' : 'linux',
-        binaries: (['yt-dlp', 'ffmpeg', 'tesseract'] as const).map((name) => ({ name, found: false, path: null, version: null })),
+        binaries: (['yt-dlp', 'ffmpeg', 'tesseract', 'whisper'] as const).map((name) => ({ name, found: false, path: null, version: null })),
         localsend: false,
       });
       return;
@@ -27,6 +28,8 @@ export function SystemProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     try {
       setReport(await api.checkBinaries());
+    } catch (e) {
+      logError('environment', e); // the tools still explain what is missing when used
     } finally {
       setLoading(false);
     }
@@ -65,20 +68,26 @@ export interface InstallHint {
 export type InstallOs = 'fedora' | 'windows' | 'macos';
 export const installOs = (os: string | undefined): InstallOs => (os === 'windows' ? 'windows' : os === 'macos' ? 'macos' : 'fedora');
 
-export const INSTALL: Record<'yt-dlp' | 'ffmpeg' | 'tesseract' | 'localsend', InstallHint> = {
+export const INSTALL: Record<BinaryName | 'localsend', InstallHint> = {
   'yt-dlp': { fedora: 'sudo dnf install -y yt-dlp', windows: 'winget install yt-dlp.yt-dlp', macos: 'brew install yt-dlp' },
   ffmpeg: {
     fedora:
       'sudo dnf install -y https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm && sudo dnf swap -y ffmpeg-free ffmpeg --allowerasing',
     windows: 'winget install Gyan.FFmpeg',
     macos: 'brew install ffmpeg',
-    note: 'Fedora: full ffmpeg (with libx264) comes from RPM Fusion; plain “sudo dnf install ffmpeg-free” works for trimming only.',
+    note: 'Fedora: full ffmpeg (with libx264) comes from RPM Fusion; plain "sudo dnf install ffmpeg-free" works for trimming only.',
   },
   tesseract: {
     fedora: 'sudo dnf install -y tesseract tesseract-langpack-eng tesseract-langpack-hin',
     windows: 'winget install UB-Mannheim.TesseractOCR',
     macos: 'brew install tesseract tesseract-lang',
     note: 'Optional: OCR also works without it using the bundled engine.',
+  },
+  whisper: {
+    fedora: 'pipx install whisper-ctranslate2',
+    windows: 'py -m pip install whisper-ctranslate2',
+    macos: 'brew install whisper-cpp',
+    note: 'Optional: transcription uses the built-in engine unless you choose an external one.',
   },
   localsend: {
     fedora: 'flatpak install -y flathub org.localsend.localsend_app',

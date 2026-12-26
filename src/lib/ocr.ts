@@ -2,7 +2,8 @@
 // bundled tesseract.js (WASM + eng/hin data shipped in /public/tesseract).
 // tesseract.js itself is imported on first use so it never weighs on startup.
 import type { Worker } from 'tesseract.js';
-import { invokeRaw, isTauri } from './tauri';
+import { uid } from './format';
+import { api, invokeRaw, isTauri } from './tauri';
 
 export type OcrLang = 'eng' | 'hin';
 export type OcrEngine = 'auto' | 'bundled' | 'native';
@@ -84,6 +85,26 @@ async function imageSize(src: Blob | HTMLCanvasElement): Promise<{ w: number; h:
   return size;
 }
 
+/** Reject as soon as the signal fires, after running `stop`. */
+function stoppable<T>(work: Promise<T>, signal: AbortSignal | undefined, stop: () => void): Promise<T> {
+  if (!signal) return work;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      stop();
+      reject(new DOMException('Cancelled', 'AbortError'));
+    };
+    if (signal.aborted) return onAbort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
+/** Ends the engine's web worker; the next page starts a fresh one. */
+function stopWorker() {
+  void worker?.terminate().catch(() => {});
+  worker = null;
+}
+
 export async function recognize(
   image: Blob | HTMLCanvasElement,
   opts: {
@@ -95,6 +116,8 @@ export async function recognize(
     preserveSpaces?: boolean;
     /** Also return word boxes (forces the bundled engine: the CLI path returns text only). */
     layout?: boolean;
+    /** Stops the engine at once. */
+    signal?: AbortSignal;
   },
 ): Promise<OcrResult> {
   const langs = (opts.langs.length ? opts.langs : ['eng']).join('+');
@@ -105,10 +128,13 @@ export async function recognize(
     opts.onProgress?.(0.15, 'running native tesseract');
     try {
       const png = await imageToPngBytes(image);
-      const res = await invokeRaw<{ text: string; languages: string; missing: string[] }>('ocr_native', png, {
+      const id = uid('ocr');
+      const job = invokeRaw<{ text: string; languages: string; missing: string[] }>('ocr_native', png, {
+        'x-job-id': id,
         'x-ocr-langs': langs,
         'x-ocr-preserve-spaces': opts.preserveSpaces ? '1' : '0',
       });
+      const res = await stoppable(job, opts.signal, () => void api.cancelJob(id));
       opts.onProgress?.(1, 'done');
       return {
         text: res.text.trim(),
@@ -116,7 +142,7 @@ export async function recognize(
         note: res.missing.length ? `Native tesseract is missing language data: ${res.missing.join(', ')} (used ${res.languages}).` : undefined,
       };
     } catch (e) {
-      if (opts.engine === 'native') throw e;
+      if (opts.signal?.aborted || opts.engine === 'native') throw e;
       // auto: fall back to bundled engine
     }
   }
@@ -125,7 +151,7 @@ export async function recognize(
   try {
     const w = await getWorker(langs);
     await w.setParameters({ preserve_interword_spaces: opts.preserveSpaces ? '1' : '0' });
-    const { data } = await w.recognize(image, {}, { text: true, blocks: !!opts.layout });
+    const { data } = await stoppable(w.recognize(image, {}, { text: true, blocks: !!opts.layout }), opts.signal, stopWorker);
     const res: OcrResult = { text: data.text.trim(), engine: 'bundled', confidence: data.confidence };
     if (opts.layout) {
       const lines: OcrLine[] = [];

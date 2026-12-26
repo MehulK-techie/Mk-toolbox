@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import './lib/store'; // backs up and migrates saved data before tools read it
 import './index.css';
 
 // Suppress the generic webview context menu outside editable fields.

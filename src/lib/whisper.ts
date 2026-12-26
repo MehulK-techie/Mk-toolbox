@@ -2,7 +2,9 @@
 // The Rust side lives in src-tauri/src/commands/{transcribe,whisper_models}.rs.
 import { useSyncExternalStore } from 'react';
 import { invoke, isTauri, onEvent } from './tauri';
-import { uid } from './format';
+import { beginTask, endTask, updateTask } from './activity';
+import { errMsg, formatBytes, uid } from './format';
+import { readLocal, z } from './schema';
 
 export interface ModelInfo {
   id: string;
@@ -46,14 +48,8 @@ interface State {
 }
 
 const PREF_KEY = 'mk.transcript.engine';
-function loadPrefs(): EnginePrefs {
-  try {
-    const p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
-    return { engine: p.engine === 'cli' ? 'cli' : 'builtin', gpu: p.gpu !== false };
-  } catch {
-    return { engine: 'builtin', gpu: true };
-  }
-}
+const prefShape = z.object({ engine: z.catch(z.enum(['builtin', 'cli']), 'builtin'), gpu: z.catch(z.boolean(), true) });
+const loadPrefs = (): EnginePrefs => readLocal(PREF_KEY, prefShape, { engine: 'builtin', gpu: true });
 
 let state: State = { status: null, loading: false, downloads: {}, prefs: typeof localStorage !== 'undefined' ? loadPrefs() : { engine: 'builtin', gpu: true } };
 const listeners = new Set<() => void>();
@@ -79,6 +75,7 @@ function listen() {
   void onEvent<{ id: string; model: string; downloaded: number; total: number | null; percent: number | null; done: boolean; error: string | null }>('whisper-model-progress', (e) => {
     const cur = state.downloads[e.model];
     if (!cur || cur.jobId !== e.id) return;
+    updateTask(e.id, { percent: e.percent, detail: e.total ? `${formatBytes(e.downloaded)} of ${formatBytes(e.total)}` : formatBytes(e.downloaded) });
     if (e.done) {
       const { [e.model]: _, ...rest } = state.downloads;
       set({ downloads: rest });
@@ -106,8 +103,14 @@ export async function downloadModel(model: string): Promise<void> {
   listen();
   const jobId = uid('model');
   set({ downloads: { ...state.downloads, [model]: { jobId, downloaded: 0, total: null, percent: 0 } } });
+  beginTask({ id: jobId, title: `Download speech model ${model}`, module: 'transcript', cancel: () => void invoke('cancel_job', { id: jobId }) });
   try {
     await invoke('whisper_download_model', { id: jobId, model });
+    endTask(jobId, { status: 'done' });
+  } catch (e) {
+    const m = errMsg(e);
+    endTask(jobId, m === 'Cancelled' ? { status: 'cancelled' } : { status: 'error', message: m });
+    throw e;
   } finally {
     const { [model]: _, ...rest } = state.downloads;
     set({ downloads: rest });

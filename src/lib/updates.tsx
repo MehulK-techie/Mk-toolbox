@@ -91,7 +91,7 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
     const s = ref.current;
     if (s.kind !== 'available') return;
     const { update } = s;
-    if (update.source !== 'native' || !update.signed || !update.handle) {
+    if (update.source !== 'native' || !update.signed ) {
       // Can't verify in-app (Android, unsigned release): hand off to the
       // installer download, or the release page when no asset matches.
       await openExternal(update.asset?.url ?? update.releaseUrl ?? `${RELEASES_URL}/latest`);
@@ -99,7 +99,7 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
     }
     setState({ kind: 'installing', update, progress: null });
     try {
-      await installAndRestart(update, (progress) => setState({ kind: 'installing', update, progress }));
+      await installAndRestart((progress) => setState({ kind: 'installing', update, progress }));
     } catch (e) {
       setState({ kind: 'available', update });
       toast.error(`Update failed: ${errMsg(e)}. Opening the release page instead.`);
