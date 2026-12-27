@@ -58,6 +58,26 @@ fn main() {
     if target.ends_with("windows-gnu") || target.ends_with("windows-gnullvm") {
         println!("cargo:rustc-cdylib-link-arg=-Wl,--exclude-all-symbols");
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        link_clang_runtime();
+    }
     let attrs = tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS));
     tauri_build::try_build(attrs).expect("failed to run the Tauri build script");
+}
+
+/// whisper.cpp's Metal backend uses Objective-C `@available(...)`, which clang
+/// compiles to a call to `__isPlatformVersionAtLeast`. That function lives in
+/// clang's own runtime library, which rustc leaves out of the link
+/// (`-nodefaultlibs`), so add it back. The linker only takes what is missing.
+fn link_clang_runtime() {
+    let output = std::process::Command::new("xcrun")
+        .args(["clang", "--print-resource-dir"])
+        .output()
+        .expect("failed to run xcrun clang; install the Xcode command line tools");
+    assert!(output.status.success(), "xcrun clang --print-resource-dir failed: {}", String::from_utf8_lossy(&output.stderr));
+    let resource_dir = String::from_utf8(output.stdout).expect("clang resource dir is not UTF-8");
+    let dir = std::path::Path::new(resource_dir.trim()).join("lib/darwin");
+    assert!(dir.join("libclang_rt.osx.a").is_file(), "libclang_rt.osx.a not found in {}", dir.display());
+    println!("cargo:rustc-link-search=native={}", dir.display());
+    println!("cargo:rustc-link-lib=clang_rt.osx");
 }

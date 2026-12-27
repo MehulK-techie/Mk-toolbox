@@ -1,0 +1,54 @@
+# Builds the macOS app on pull requests that touch native code or packaging,
+# so a macOS-only compile or link error shows up before a version is tagged.
+# It uses the release build command but publishes nothing.
+name: macOS build
+
+on:
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - 'scripts/**'
+      - 'package-lock.json'
+      - '.github/workflows/macos.yml'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: ${{ matrix.target }}
+
+      - name: Install npm packages
+        run: npm ci
+
+      - name: Fetch sidecars
+        run: npm run fetch:sidecars -- --target ${{ matrix.target }}
+
+      - name: Build the app and .dmg
+        run: npm run tauri build -- --target ${{ matrix.target }} --bundles app,dmg

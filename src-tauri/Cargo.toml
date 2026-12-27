@@ -1,6 +1,6 @@
 [package]
 name = "mk-toolbox"
-version = "3.0.0"
+version = "3.0.1"
 description = "MK Toolbox: offline-first desktop utility suite"
 authors = ["MK"]
 edition = "2021"
